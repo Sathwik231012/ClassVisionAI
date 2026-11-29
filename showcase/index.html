@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClassVisionAI – Smart Classroom Monitoring</title>
+  <meta name="description" content="ClassVisionAI: real-time classroom attention monitoring with YOLOv8, DeepSORT, MediaPipe, DeepFace and FastAPI." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080f1e;
+      --bg-2: #0d1525;
+      --surface: rgba(255, 255, 255, 0.05);
+      --border: rgba(255, 255, 255, 0.1);
+      --blue: #2563eb;
+      --blue-light: #3b82f6;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --rose: #ef4444;
+      --purple: #a855f7;
+      --text: #f0f6ff;
+      --text-mid: rgba(240, 246, 255, 0.78);
+      --text-muted: rgba(240, 246, 255, 0.5);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      background: var(--bg);
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: 'DM Sans', sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(ellipse 1300px 720px at 50% 0%, #10234a 0%, transparent 70%) no-repeat,
+        var(--bg);
+      line-height: 1.6;
+    }
+
+    a {
+      color: inherit;
+    }
+
+    .container {
+      width: min(1100px, 92%);
+      margin: 0 auto;
+    }
+
+    /* ── Header ── */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: rgba(8, 15, 30, 0.85);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: 'Playfair Display', serif;
+      font-size: 20px;
+      text-decoration: none;
+    }
+
+    .brand-icon {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--blue), var(--blue-light));
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 22px;
+      font-size: 14px;
+    }
+
+    .nav-links a {
+      color: var(--text-mid);
+      text-decoration: none;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    /* ── Buttons ── */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 15px;
+      text-decoration: none;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      background: var(--blue);
+      color: #ffffff;
+      box-shadow: 0 8px 24px rgba(37, 99, 235, 0.35);
+    }
+
+    .btn-primary:hover {
+      background: var(--blue-light);
+    }
+
+    .btn-outline {
+      border-color: var(--border);
+      color: var(--text);
+      background: var(--surface);
+    }
+
+    .btn-outline:hover {
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+
+    /* ── Hero ── */
+    .hero {
+      padding: 80px 0 56px;
+      text-align: center;
+    }
+
+    .tag {
+      display: inline-block;
+      padding: 6px 14px;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      border-radius: 999px;
+      background: rgba(37, 99, 235, 0.1);
+      color: #93c5fd;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .hero h1 {
+      font-family: 'Playfair Display', serif;
+      font-size: clamp(36px, 6vw, 60px);
+      line-height: 1.1;
+      margin: 20px 0 16px;
+    }
+
+    .hero h1 span {
+      color: var(--blue-light);
+    }
+
+    .hero p {
+      max-width: 680px;
+      margin: 0 auto 32px;
+      color: var(--text-mid);
+      font-size: 18px;
+    }
+
+    .hero-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    .hero-shot {
+      margin-top: 56px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+    }
+
+    .hero-shot img {
+      display: block;
+      width: 100%;
+    }
+
+    /* ── Sections ── */
+    section {
+      padding: 64px 0;
+      scroll-margin-top: 64px;
+    }
+
+    .section-title {
+      font-family: 'Playfair Display', serif;
+      font-size: clamp(28px, 4vw, 38px);
+      margin: 0 0 10px;
+    }
+
+    .section-intro {
+      color: var(--text-mid);
+      margin: 0 0 36px;
+      max-width: 720px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 18px;
+    }
+
+    .card h3 {
+      margin: 12px 0 6px;
+      font-size: 18px;
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--text-mid);
+      font-size: 15px;
+    }
+
+    .icon {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      font-size: 20px;
+    }
+
+    /* ── Pipeline ── */
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px;
+      counter-reset: step;
+    }
+
+    .stage {
+      position: relative;
+      padding: 20px 18px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--bg-2);
+    }
+
+    .stage::before {
+      counter-increment: step;
+      content: counter(step);
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      margin-bottom: 12px;
+      border-radius: 50%;
+      background: var(--blue);
+      font-family: 'DM Mono', monospace;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .stage h4 {
+      margin: 0 0 4px;
+      font-size: 16px;
+    }
+
+    .stage .tech {
+      font-family: 'DM Mono', monospace;
+      font-size: 12px;
+      color: #93c5fd;
+    }
+
+    .stage p {
+      margin: 8px 0 0;
+      font-size: 14px;
+      color: var(--text-mid);
+    }
+
+    /* ── Attention formula ── */
+    .formula {
+      margin-top: 28px;
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 18px;
+    }
+
+    .weights {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .weight-row {
+      display: grid;
+      grid-template-columns: 110px 1fr 48px;
+      align-items: center;
+      gap: 12px;
+      font-size: 14px;
+    }
+
+    .bar {
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+
+    .bar span {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+    }
+
+    .mono {
+      font-family: 'DM Mono', monospace;
+    }
+
+    code.formula-text {
+      display: block;
+      margin-top: 18px;
+      padding: 14px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.35);
+      font-family: 'DM Mono', monospace;
+      font-size: 13px;
+      color: #bfdbfe;
+      overflow-x: auto;
+    }
+
+    .behaviours {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-right: 6px;
+      border-radius: 50%;
+    }
+
+    /* ── Screenshots ── */
+    .shots {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 18px;
+    }
+
+    figure {
+      margin: 0;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      background: var(--bg-2);
+    }
+
+    figure img {
+      display: block;
+      width: 100%;
+      cursor: zoom-in;
+    }
+
+    figcaption {
+      padding: 12px 16px;
+      font-size: 14px;
+      color: var(--text-mid);
+    }
+
+    /* ── Demo video ── */
+    .demo {
+      text-align: center;
+    }
+
+    .video-frame {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      margin-top: 8px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      background: var(--bg-2);
+    }
+
+    .video-frame iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+
+    .video-placeholder {
+      display: grid;
+      place-items: center;
+      height: 100%;
+      padding: 24px;
+      color: var(--text-muted);
+    }
+
+    /* ── Tech stack ── */
+    .stack-group h4 {
+      margin: 0 0 10px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(37, 99, 235, 0.08);
+      font-size: 14px;
+    }
+
+    /* ── Run locally ── */
+    pre {
+      margin: 0;
+      padding: 18px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.4);
+      font-family: 'DM Mono', monospace;
+      font-size: 13.5px;
+      color: #dbeafe;
+      overflow-x: auto;
+      line-height: 1.7;
+    }
+
+    .comment {
+      color: var(--text-muted);
+    }
+
+    .note {
+      margin-top: 18px;
+      padding: 16px 18px;
+      border-left: 3px solid var(--amber);
+      border-radius: 8px;
+      background: rgba(245, 158, 11, 0.08);
+      color: var(--text-mid);
+      font-size: 15px;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+
+    ul.clean {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--text-mid);
+    }
+
+    ul.clean li {
+      margin-bottom: 8px;
+    }
+
+    footer {
+      padding: 32px 0 48px;
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 14px;
+      text-align: center;
+    }
+
+    /* ── Image viewer ── */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: none;
+      place-items: center;
+      padding: 24px;
+      background: rgba(0, 0, 0, 0.85);
+      cursor: zoom-out;
+    }
+
+    .lightbox.open {
+      display: grid;
+    }
+
+    .lightbox img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 10px;
+    }
+
+    @media (max-width: 760px) {
+      .nav-links {
+        display: none;
+      }
+
+      .formula,
+      .two-col {
+        grid-template-columns: 1fr;
+      }
+
+      .hero {
+        padding-top: 56px;
+      }
+
+      section {
+        padding: 48px 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#top">
+        <span class="brand-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="m8 11 3 3 5-6"/></svg>
+        </span>
+        ClassVisionAI
+      </a>
+      <nav class="nav-links">
+        <a href="#how-it-works">How it works</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#demo">Demo</a>
+        <a href="#tech">Tech stack</a>
+        <a href="#run">Run locally</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero container">
+      <span class="tag">Computer Vision · Real-time AI · FastAPI</span>
+      <h1>Smart classroom monitoring <span>with AI</span></h1>
+      <p>
+        ClassVisionAI watches a classroom through a webcam and estimates how attentive students are,
+        live. It detects and tracks every student, reads head pose, posture and emotion, and turns them
+        into an attention score for each student and for the whole class.
+      </p>
+      <div class="hero-buttons">
+        <a class="btn btn-primary" id="githubButton" href="#" target="_blank" rel="noopener">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+          View code on GitHub
+        </a>
+        <a class="btn btn-outline" href="#demo">Watch the demo</a>
+      </div>
+      <div class="hero-shot">
+        <img src="images/dashboard.jpg" alt="ClassVisionAI dashboard with attention, students detected, FPS and session duration cards" />
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section class="container">
+      <h2 class="section-title">What it does</h2>
+      <p class="section-intro">Everything runs on the teacher's own computer. No face images or names are stored, only an anonymous tracking ID and the numbers derived from it.</p>
+      <div class="grid-3">
+        <div class="card">
+          <div class="icon" style="background: rgba(37, 99, 235, 0.15)">👁️</div>
+          <h3>Live attention score</h3>
+          <p>A 0–100 score for every student and a class average, updated in real time and smoothed so it doesn't jump around.</p>
+        </div>
+        <div class="card">
+          <div class="icon" style="background: rgba(34, 197, 94, 0.15)">🙋</div>
+          <h3>Behaviour detection</h3>
+          <p>Recognises five classroom behaviours: attentive, raised hand, side talk, phone usage and head down.</p>
+        </div>
+        <div class="card">
+          <div class="icon" style="background: rgba(245, 158, 11, 0.15)">😊</div>
+          <h3>Emotion recognition</h3>
+          <p>Estimates each student's emotion and shows how emotions are spread across the class.</p>
+        </div>
+        <div class="card">
+          <div class="icon" style="background: rgba(168, 85, 247, 0.15)">📊</div>
+          <h3>Session analytics</h3>
+          <p>Saves every session to a database, with average, peak and lowest attention and the score distribution.</p>
+        </div>
+        <div class="card">
+          <div class="icon" style="background: rgba(239, 68, 68, 0.15)">⏱️</div>
+          <h3>Break advisor</h3>
+          <p>Suggests a short break when class attention stays low, with alerts to the teacher.</p>
+        </div>
+        <div class="card">
+          <div class="icon" style="background: rgba(13, 148, 136, 0.18)">🗓️</div>
+          <h3>Timetable</h3>
+          <p>Keeps the class timetable so each session is linked to the right subject and teacher.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section class="container" id="how-it-works">
+      <h2 class="section-title">How it works</h2>
+      <p class="section-intro">Every camera frame goes through a five-stage AI pipeline. The backend then streams the results to the dashboard over WebSockets.</p>
+      <div class="pipeline">
+        <div class="stage">
+          <h4>Detect</h4>
+          <span class="tech">YOLOv8</span>
+          <p>Finds every person in the frame.</p>
+        </div>
+        <div class="stage">
+          <h4>Track</h4>
+          <span class="tech">DeepSORT</span>
+          <p>Gives each student a steady ID across frames.</p>
+        </div>
+        <div class="stage">
+          <h4>Head pose</h4>
+          <span class="tech">MediaPipe Face Mesh + OpenCV solvePnP</span>
+          <p>Works out where each student is looking (yaw and pitch).</p>
+        </div>
+        <div class="stage">
+          <h4>Posture</h4>
+          <span class="tech">MediaPipe Pose</span>
+          <p>Uses 33 body points to classify behaviour.</p>
+        </div>
+        <div class="stage">
+          <h4>Emotion</h4>
+          <span class="tech">DeepFace</span>
+          <p>Estimates the student's emotion from their face.</p>
+        </div>
+      </div>
+
+      <div class="formula">
+        <div class="card">
+          <h3 style="margin-top: 0">The attention score</h3>
+          <p>Three signals are combined into one score per student:</p>
+          <div class="weights" style="margin-top: 18px">
+            <div class="weight-row">
+              <span>Head pose</span>
+              <div class="bar"><span style="width: 45%; background: var(--blue-light)"></span></div>
+              <span class="mono">45%</span>
+            </div>
+            <div class="weight-row">
+              <span>Behaviour</span>
+              <div class="bar"><span style="width: 35%; background: var(--green)"></span></div>
+              <span class="mono">35%</span>
+            </div>
+            <div class="weight-row">
+              <span>Emotion</span>
+              <div class="bar"><span style="width: 20%; background: var(--amber)"></span></div>
+              <span class="mono">20%</span>
+            </div>
+          </div>
+          <code class="formula-text">score = 0.45 × head_pose + 0.35 × behaviour + 0.20 × emotion</code>
+          <p style="margin-top: 14px">The result is smoothed with an exponential moving average, so one glance away doesn't drop the score.</p>
+        </div>
+        <div class="card">
+          <h3 style="margin-top: 0">Behaviours it recognises</h3>
+          <p>Rule-based checks on the body points and head angles:</p>
+          <div class="behaviours">
+            <span class="pill"><span class="dot" style="background: var(--green)"></span>Attentive</span>
+            <span class="pill"><span class="dot" style="background: var(--blue-light)"></span>Raised hand</span>
+            <span class="pill"><span class="dot" style="background: var(--amber)"></span>Side talk</span>
+            <span class="pill"><span class="dot" style="background: var(--rose)"></span>Phone usage</span>
+            <span class="pill"><span class="dot" style="background: var(--purple)"></span>Head down</span>
+          </div>
+          <p style="margin-top: 16px">Looking more than 25° to the side or 20° up or down counts as not attentive. A wrist above the shoulder counts as a raised hand.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Screenshots -->
+    <section class="container" id="screenshots">
+      <h2 class="section-title">Screenshots</h2>
+      <p class="section-intro">Click any screenshot to see it larger.</p>
+      <div class="shots">
+        <figure>
+          <img src="images/analytics.jpg" alt="Analytics page showing average, peak and lowest attention for a session" />
+          <figcaption>Session analytics: average, peak and lowest attention, plus the score distribution.</figcaption>
+        </figure>
+        <figure>
+          <img src="images/sessions.jpg" alt="Sessions page listing past sessions with subject, instructor, duration and average attention" />
+          <figcaption>Session history with subject, instructor, duration and average attention.</figcaption>
+        </figure>
+        <figure>
+          <img src="images/dashboard.jpg" alt="Main dashboard before a session starts" />
+          <figcaption>Dashboard with live KPI cards, the camera feed, and behaviour and emotion breakdowns.</figcaption>
+        </figure>
+        <figure>
+          <img src="images/login.jpg" alt="Login page" />
+          <figcaption>Teacher login page.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Demo video -->
+    <section class="container demo" id="demo">
+      <h2 class="section-title">Demo</h2>
+      <p class="section-intro" style="margin-left: auto; margin-right: auto">
+        The AI runs on the computer the webcam is attached to, so the live version runs locally. This video shows it working.
+      </p>
+      <div class="video-frame" id="videoFrame">
+        <div class="video-placeholder">Demo video coming soon.</div>
+      </div>
+    </section>
+
+    <!-- Tech stack -->
+    <section class="container" id="tech">
+      <h2 class="section-title">Tech stack</h2>
+      <p class="section-intro">Python for the AI and backend, plain HTML, CSS and JavaScript for the dashboard.</p>
+      <div class="grid-3">
+        <div class="card stack-group">
+          <h4>Computer vision &amp; AI</h4>
+          <div class="chips">
+            <span class="chip">YOLOv8</span>
+            <span class="chip">DeepSORT</span>
+            <span class="chip">MediaPipe</span>
+            <span class="chip">DeepFace</span>
+            <span class="chip">OpenCV</span>
+            <span class="chip">PyTorch</span>
+            <span class="chip">TensorFlow</span>
+            <span class="chip">NumPy</span>
+          </div>
+        </div>
+        <div class="card stack-group">
+          <h4>Backend &amp; data</h4>
+          <div class="chips">
+            <span class="chip">Python</span>
+            <span class="chip">FastAPI</span>
+            <span class="chip">WebSockets</span>
+            <span class="chip">Uvicorn</span>
+            <span class="chip">SQLAlchemy</span>
+            <span class="chip">SQLite</span>
+            <span class="chip">Pydantic</span>
+          </div>
+        </div>
+        <div class="card stack-group">
+          <h4>Frontend</h4>
+          <div class="chips">
+            <span class="chip">HTML</span>
+            <span class="chip">CSS</span>
+            <span class="chip">JavaScript</span>
+            <span class="chip">Canvas charts</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Run locally -->
+    <section class="container" id="run">
+      <h2 class="section-title">Run it locally</h2>
+      <p class="section-intro">Needs Python 3.11 and a webcam. Works on Windows, macOS and Linux.</p>
+      <div class="two-col">
+        <pre><span class="comment"># 1. Get the code</span>
+git clone <span id="cloneUrl">https://github.com/Sathwik231012/ClassVisionAI.git</span>
+cd ClassVisionAI
+
+<span class="comment"># 2. Create a virtual environment</span>
+py -3.11 -m venv venv
+venv\Scripts\activate      <span class="comment"># macOS/Linux: source venv/bin/activate</span>
+
+<span class="comment"># 3. Install and run</span>
+pip install -r requirements.txt
+copy .env.example .env     <span class="comment"># macOS/Linux: cp .env.example .env</span>
+python main.py</pre>
+        <div class="card">
+          <h3 style="margin-top: 0">Then</h3>
+          <ul class="clean">
+            <li>Open <span class="mono">http://localhost:8000</span></li>
+            <li>Log in with <span class="mono">teacher</span> / <span class="mono">demo123</span></li>
+            <li>Click <strong>Start Session</strong> and allow camera access</li>
+            <li>The device (CPU, NVIDIA GPU or Apple GPU) is picked automatically</li>
+          </ul>
+        </div>
+      </div>
+      <div class="note">
+        <strong>Why there's no live online version:</strong> the AI reads the webcam of the computer it runs on and needs
+        PyTorch and TensorFlow, which add up to a few GB. That's why it runs locally rather than on a web host.
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">ClassVisionAI · <a href="#" id="footerGithub" target="_blank" rel="noopener">GitHub</a></div>
+  </footer>
+
+  <div class="lightbox" id="lightbox"><img alt="" /></div>
+
+  <script>
+    // ─── Settings: change these two lines ───────────────────────────────
+    const GITHUB_URL = 'https://github.com/Sathwik231012/ClassVisionAI'
+    const DEMO_VIDEO_URL = '' // paste your YouTube link here, e.g. 'https://youtu.be/abc123XYZ'
+    // ────────────────────────────────────────────────────────────────────
+
+    document.getElementById('githubButton').href = GITHUB_URL
+    document.getElementById('footerGithub').href = GITHUB_URL
+
+    const getYouTubeId = url => {
+      const match = url.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/)
+      return match ? match[1] : null
+    }
+
+    const videoId = getYouTubeId(DEMO_VIDEO_URL)
+    if (videoId) {
+      document.getElementById('videoFrame').innerHTML =
+        `<iframe src="https://www.youtube-nocookie.com/embed/${videoId}" title="ClassVisionAI demo" allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`
+    } else if (DEMO_VIDEO_URL) {
+      document.getElementById('videoFrame').innerHTML =
+        `<div class="video-placeholder"><a class="btn btn-primary" href="${DEMO_VIDEO_URL}" target="_blank" rel="noopener">▶ Watch the demo video</a></div>`
+    }
+
+    // Click a screenshot to enlarge it
+    const lightbox = document.getElementById('lightbox')
+    document.querySelectorAll('figure img, .hero-shot img').forEach(img => {
+      img.addEventListener('click', () => {
+        lightbox.querySelector('img').src = img.src
+        lightbox.classList.add('open')
+      })
+    })
+    lightbox.addEventListener('click', () => lightbox.classList.remove('open'))
+  </script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dashboard · ClassVisionAI</title><link rel="stylesheet" href="/dashboard/dashboard.css"></head>
+<body>
+<header><a class="brand" href="/">ClassVisionAI</a><nav aria-label="Main navigation"><a href="#overview">Dashboard</a><a href="#sessions">Sessions</a><a href="#timetable">Timetable</a></nav></header>
+<main>
+<section id="overview"><div class="heading"><div><h1>Classroom dashboard</h1><p>Live monitoring on this device</p></div><button id="toggle">Start session</button></div>
+<div class="metrics">
+<article><h2>Faces in frame</h2><strong id="faces">—</strong></article>
+<article><h2>Peak faces</h2><strong id="peak">—</strong></article>
+<article><h2>Camera FPS</h2><strong id="fps">—</strong></article>
+<article><h2>Session duration</h2><strong id="duration">00:00</strong></article>
+</div>
+<div class="columns"><article><div class="row"><h2>Live classroom feed</h2><span id="state" role="status">Idle</span></div>
+<div class="feed"><video id="video" autoplay playsinline muted></video><canvas id="overlay" aria-hidden="true"></canvas><span id="placeholder">Start a session to open your camera</span></div>
+<p id="message" role="status">Video is processed in your browser. Only session summaries are saved on this device.</p></article>
+<article><h2>Session details</h2><label>Class or subject<input id="subject" maxlength="100" placeholder="Classroom session" list="subjects"></label><datalist id="subjects"></datalist>
+<h2>Face count over time</h2><canvas id="trend" width="420" height="132" aria-label="Recent face counts"></canvas><p id="analysis" role="status">Detection starts with the camera.</p>
+<div class="row"><button class="secondary" id="pause" disabled>Start 5-minute break</button><span id="breakTime"></span></div></article></div></section>
+<section id="sessions"><h2>Session history</h2><div class="table-wrap"><table><thead><tr><th>Class</th><th>Started</th><th>Duration</th><th>Peak faces</th><th>Average faces</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<section id="timetable"><h2>Weekly timetable</h2><form id="schedule"><label>Class<input name="subject" maxlength="100" required></label><label>Day<select name="day"></select></label><label>From<input name="start" type="time" required></label><label>To<input name="end" type="time" required></label><button>Add class</button></form><ul id="classes"></ul></section>
+</main><script type="module" src="/dashboard/dashboard.js"></script>
+</body></html>

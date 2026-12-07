@@ -719,12 +719,17 @@
 
     <!-- Demo video -->
     <section class="container demo" id="demo">
-      <h2 class="section-title">Live face detection</h2>
+      <h2 class="section-title">ClassVisionAI demo</h2>
       <p class="section-intro" style="margin-left: auto; margin-right: auto">
-        Open the dashboard, choose Start session, and allow camera access. A green box marks each detected face.
+        Watch the 54-second walkthrough of classroom tracking, session analytics, and browser face detection.
       </p>
       <a class="btn btn-primary" href="https://classvisionai-showcase.vercel.app/dashboard/">Open face detection dashboard</a>
-      <div class="video-frame" id="videoFrame" hidden></div>
+      <div class="video-frame" style="aspect-ratio: 8 / 5">
+        <video controls playsinline preload="metadata" aria-label="ClassVisionAI demo">
+          <source src="./ClassVisionAI-demo.mp4" type="video/mp4" />
+          <a href="./ClassVisionAI-demo.mp4">Download the demo video</a>
+        </video>
+      </div>
     </section>
 
     <!-- Tech stack -->
@@ -812,26 +817,10 @@ python main.py</pre>
   <script>
     // ─── Settings: change these two lines ───────────────────────────────
     const GITHUB_URL = 'https://github.com/Sathwik231012/ClassVisionAI'
-    const DEMO_VIDEO_URL = '' // paste your YouTube link here, e.g. 'https://youtu.be/abc123XYZ'
     // ────────────────────────────────────────────────────────────────────
 
     document.getElementById('githubButton').href = GITHUB_URL
     document.getElementById('footerGithub').href = GITHUB_URL
-
-    const getYouTubeId = url => {
-      const match = url.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/)
-      return match ? match[1] : null
-    }
-
-    const videoId = getYouTubeId(DEMO_VIDEO_URL)
-    document.getElementById('videoFrame').hidden = !DEMO_VIDEO_URL
-    if (videoId) {
-      document.getElementById('videoFrame').innerHTML =
-        `<iframe src="https://www.youtube-nocookie.com/embed/${videoId}" title="ClassVisionAI demo" allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`
-    } else if (DEMO_VIDEO_URL) {
-      document.getElementById('videoFrame').innerHTML =
-        `<div class="video-placeholder"><a class="btn btn-primary" href="${DEMO_VIDEO_URL}" target="_blank" rel="noopener">▶ Watch the demo video</a></div>`
-    }
 
     // Click a screenshot to enlarge it
     const lightbox = document.getElementById('lightbox')

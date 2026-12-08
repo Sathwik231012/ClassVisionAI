@@ -828,7 +828,7 @@ async function loadAnalytics() {
     sessions.forEach(s => {
       const option = document.createElement('option');
       option.value = s.id;
-      const date = new Date(s.started_at).toLocaleString();
+      const date = new Date(s.started_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', timeZoneName: 'short' });
       option.textContent = `${s.session_name || 'Session'} - ${date}`;
       selector.appendChild(option);
     });
@@ -1030,7 +1030,7 @@ async function loadSessions() {
       return;
     }
     tbody.innerHTML = sessions.map(s => {
-      const started = s.started_at ? new Date(s.started_at).toLocaleString() : '—';
+      const started = s.started_at ? new Date(s.started_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', timeZoneName: 'short' }) : '—';
       const dur = durationString(s.started_at, s.ended_at);
       const avg = s.avg_attention_score ? `${s.avg_attention_score.toFixed(0)}%` : '—';
       return `
@@ -1066,7 +1066,7 @@ function durationString(start, end) {
 function startClock() {
   const el = document.getElementById('timeDisplay');
   setInterval(() => {
-    el.textContent = new Date().toLocaleTimeString();
+    el.textContent = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', timeZoneName: 'short' });
   }, 1000);
 }
 

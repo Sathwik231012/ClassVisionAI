@@ -11,7 +11,7 @@ import time
 import asyncio
 import json
 import base64
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, desc
+from sqlalchemy import select, desc, func
 from loguru import logger
 from pydantic import BaseModel
 
@@ -67,9 +67,24 @@ _last_snapshot_save: float = 0
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    async with AsyncSessionLocal() as db:
+        active = await db.scalars(select(ClassSession).where(ClassSession.is_active.is_(True)))
+        for session in active:
+            last_snapshot = await db.scalar(select(func.max(StudentSnapshot.timestamp)).where(
+                StudentSnapshot.session_id == session.id
+            ))
+            session.ended_at = session.ended_at or last_snapshot or session.started_at
+            session.is_active = False
+        await db.commit()
     logger.info("ClassVisionAI backend started.")
-    yield
-    _stop_camera()
+    try:
+        yield
+    finally:
+        if _current_session_id and _pipeline:
+            async with AsyncSessionLocal() as db:
+                await stop_session(db)
+        else:
+            _stop_camera()
     logger.info("ClassVisionAI backend shut down.")
 
 
@@ -322,8 +337,8 @@ async def list_sessions(db: AsyncSession = Depends(get_db)):
             "session_name": s.session_name,
             "subject": s.subject,
             "instructor": s.instructor,
-            "started_at": s.started_at.isoformat() if s.started_at else None,
-            "ended_at": s.ended_at.isoformat() if s.ended_at else None,
+            "started_at": s.started_at.replace(tzinfo=timezone.utc).isoformat() if s.started_at else None,
+            "ended_at": s.ended_at.replace(tzinfo=timezone.utc).isoformat() if s.ended_at else None,
             "is_active": s.is_active,
             "avg_attention_score": s.avg_attention_score,
             "total_students_detected": s.total_students_detected,

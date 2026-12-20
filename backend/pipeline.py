@@ -81,11 +81,9 @@ class ClassroomPipeline:
 
     # ─── Main Entry Point ──────────────────────────────────────────────────────
 
-    def process_frame(self, frame_bgr: np.ndarray) -> tuple[np.ndarray, dict]:
+    def analyze_frame(self, frame_bgr: np.ndarray) -> dict:
         """
-        Process one BGR frame. Returns:
-          - annotated frame (BGR)
-          - data dict with all student metrics + class stats
+        Analyze a BGR frame and return an independent snapshot of student and class metrics.
         """
         self.frame_count += 1
         h, w = frame_bgr.shape[:2]
@@ -179,8 +177,6 @@ class ClassroomPipeline:
         self.attention.purge_stale(active_ids)
         self.emotion.clear_stale(active_ids)
 
-        # ── 5. Annotate frame ─────────────────────────────────────────────────
-        annotated = self._annotate(frame_bgr.copy())
 
         # ── 6. Build data payload ─────────────────────────────────────────────
         class_avg = self.attention.get_class_average(active_ids)
@@ -196,16 +192,21 @@ class ClassroomPipeline:
             "timestamp": time.time(),
         }
 
-        return annotated, data
+        return data
 
     # ─── Helpers ──────────────────────────────────────────────────────────────
 
-    def _annotate(self, frame: np.ndarray) -> np.ndarray:
+    def process_frame(self, frame_bgr: np.ndarray) -> tuple[np.ndarray, dict]:
+        data = self.analyze_frame(frame_bgr)
+        return self.annotate(frame_bgr.copy(), data), data
+
+    @staticmethod
+    def annotate(frame: np.ndarray, data: dict) -> np.ndarray:
         """Draw bounding boxes, scores, and behaviour labels on frame."""
-        for student in self.students.values():
-            x1, y1, x2, y2 = student.bbox
-            colour = BEHAVIOUR_COLOURS.get(student.behaviour, (200, 200, 200))
-            score  = student.attention_score
+        for student in data.get("students", []):
+            x1, y1, x2, y2 = student["bbox"]
+            colour = BEHAVIOUR_COLOURS.get(student["behaviour"], (200, 200, 200))
+            score  = student["attention_score"]
 
             # Bounding box
             cv2.rectangle(frame, (x1, y1), (x2, y2), colour, 2)
@@ -217,7 +218,7 @@ class ClassroomPipeline:
             cv2.rectangle(frame, (x1, y1 - 8), (x1 + bar_filled, y1), colour, -1)
 
             # Label background
-            label = f"#{student.track_id} | {int(score)}% | {student.behaviour.value}"
+            label = f"#{student['track_id']} | {int(score)}% | {student['behaviour']}"
             (lw, lh), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
             cv2.rectangle(frame, (x1, y1 - 8 - lh - 6), (x1 + lw + 4, y1 - 8), colour, -1)
             cv2.putText(
@@ -227,15 +228,15 @@ class ClassroomPipeline:
             )
 
             # Emotion tag
-            if student.dominant_emotion:
+            if student["dominant_emotion"]:
                 cv2.putText(
-                    frame, student.dominant_emotion,
+                    frame, student["dominant_emotion"],
                     (x1 + 2, y2 - 4),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.4, colour, 1, cv2.LINE_AA
                 )
 
         # HUD overlay
-        hud = f"Students: {len(self.students)}  |  Class Attention: {self.attention.get_class_average(set(self.students.keys()))}%  |  FPS: {self.fps_actual:.1f}"
+        hud = f"Students: {data.get('student_count', 0)}  |  Class Attention: {data.get('class_attention', 0)}%  |  Analysis FPS: {data.get('fps', 0):.1f}"
         cv2.rectangle(frame, (0, 0), (frame.shape[1], 30), (20, 20, 20), -1)
         cv2.putText(frame, hud, (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (200, 230, 255), 1, cv2.LINE_AA)
         return frame

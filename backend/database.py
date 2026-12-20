@@ -4,6 +4,10 @@ SQLAlchemy async models for session, student, and event tracking.
 """
 
 from datetime import datetime
+import ssl
+import os
+import certifi
+from sqlalchemy.engine import make_url, URL
 from typing import Optional
 from sqlalchemy import (
     Column, Integer, Float, String, Boolean, DateTime, ForeignKey, Text, JSON
@@ -121,8 +125,23 @@ class TimetableEntry(Base):
 
 
 # ─── Engine & Session factory ─────────────────────────────────────────────────
+if os.getenv("TIDB_HOST"):
+    database_url = URL.create(
+        "mysql+asyncmy", username=os.environ["TIDB_USER"],
+        password=os.environ["TIDB_PASSWORD"], host=os.environ["TIDB_HOST"],
+        port=int(os.getenv("TIDB_PORT", "4000")), database=os.environ["TIDB_DATABASE"]
+    )
+else:
+    database_url = make_url(config.DATABASE_URL)
+connect_args = {}
+if database_url.get_backend_name() == "mysql":
+    database_url = database_url.set(drivername="mysql+asyncmy")
+    connect_args["ssl"] = ssl.create_default_context(cafile=certifi.where())
+
 engine = create_async_engine(
-    config.DATABASE_URL,
+    database_url,
+    connect_args=connect_args,
+    pool_pre_ping=True,
     echo=False,
     future=True,
 )

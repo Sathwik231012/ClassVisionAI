@@ -591,6 +591,7 @@
     <form id="loginForm" onsubmit="handleLogin(event)">
       <!-- Username Field -->
       <div class="form-group">
+        <div id="backend-field" hidden><label class="form-label" for="backend-url">Backend HTTPS tunnel URL</label><input id="backend-url" class="form-input" type="url" placeholder="https://example.trycloudflare.com" /></div>
         <label class="form-label" for="username">Username</label>
         <div class="input-wrapper">
           <input 
@@ -839,12 +840,11 @@
     }
     
     // Handle login form submission
-    function handleLogin(event) {
+    async function handleLogin(event) {
       event.preventDefault();
       
       const username = document.getElementById('username').value;
       const password = document.getElementById('password').value;
-      const remember = document.getElementById('remember').checked;
       const submitBtn = document.getElementById('submitBtn');
       const errorMessage = document.getElementById('errorMessage');
       const errorText = document.getElementById('errorText');
@@ -856,36 +856,34 @@
       submitBtn.classList.add('loading');
       submitBtn.disabled = true;
       
-      // Simulate authentication delay
-      setTimeout(() => {
-        // Simple demo authentication (no backend for now)
-        if (username === 'teacher' && password === 'demo123') {
-          // Store session
-          if (remember) {
-            localStorage.setItem('classvision_user', username);
-          } else {
-            sessionStorage.setItem('classvision_user', username);
-          }
-          
-          // Redirect to main app
-          window.location.href = '/app';
-        } else {
-          // Show error
-          errorText.textContent = 'Invalid credentials. Try: teacher / demo123';
-          errorMessage.classList.add('show');
-          
-          // Reset button
-          submitBtn.classList.remove('loading');
-          submitBtn.disabled = false;
-        }
-      }, 800);
+      const hosted = location.pathname.startsWith('/full/');
+      const backend = hosted ? document.getElementById('backend-url').value.trim().replace(/\/$/, '') : location.origin;
+      try {
+        if (hosted && !/^https:\/\/[a-zA-Z0-9.-]+(?::[0-9]+)?$/.test(backend)) throw new Error('Enter the HTTPS tunnel URL.');
+        const response = await fetch(backend + '/api/auth/login', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({username, password})
+        });
+        if (!response.ok) throw new Error('Invalid credentials or backend unavailable.');
+        const data = await response.json();
+        sessionStorage.setItem('classvision_token', data.token);
+        sessionStorage.setItem('classvision_user', username);
+        if (hosted) sessionStorage.setItem('classvision_backend', backend);
+        window.location.href = hosted ? '/full/app.html' : '/app';
+      } catch (error) {
+        errorText.textContent = error.message;
+        errorMessage.classList.add('show');
+        submitBtn.classList.remove('loading');
+        submitBtn.disabled = false;
+      }
     }
-    
+
     // Check if already logged in
     window.addEventListener('DOMContentLoaded', () => {
       const user = localStorage.getItem('classvision_user') || sessionStorage.getItem('classvision_user');
-      if (user) {
-        window.location.href = '/app';
+      if (location.pathname.startsWith('/full/')) {
+        document.getElementById('backend-field').hidden = false;
+        document.getElementById('backend-url').value = sessionStorage.getItem('classvision_backend') || '';
       }
     });
   </script>

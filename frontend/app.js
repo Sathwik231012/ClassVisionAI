@@ -6,6 +6,26 @@
 
 'use strict';
 
+const hosted = location.pathname.startsWith('/full/');
+const backend = hosted ? sessionStorage.getItem('classvision_backend') : location.origin;
+const authToken = sessionStorage.getItem('classvision_token');
+const loginPage = hosted ? '/full/' : '/';
+function escapeHtml(value) {
+  const span = document.createElement('span');
+  span.textContent = String(value ?? '');
+  return span.innerHTML;
+}
+let videoSocket, videoUrl;
+function apiFetch(path, options = {}) {
+  return fetch(backend + path, {...options, headers: {...options.headers, Authorization: 'Bearer ' + (authToken || '')}}).then(response => {
+    if (response.status === 401) location.href = loginPage;
+    return response;
+  });
+}
+function socketAt(path) {
+  return new WebSocket(backend.replace(/^http/, 'ws') + path, authToken ? [authToken] : []);
+}
+
 // ─── State ────────────────────────────────────────────────────────────────────
 const State = {
   ws: null,
@@ -38,8 +58,8 @@ let behaviourTimeChart = null;
 document.addEventListener('DOMContentLoaded', () => {
   // Check authentication
   const user = localStorage.getItem('classvision_user') || sessionStorage.getItem('classvision_user');
-  if (!user) {
-    window.location.href = '/';
+  if (!user || (hosted && (!backend || !authToken))) {
+    window.location.href = loginPage;
     return;
   }
   
@@ -59,7 +79,7 @@ document.addEventListener('DOMContentLoaded', () => {
 async function showDevice() {
   const labels = { mps: 'MPS · Apple Silicon', cuda: 'CUDA · NVIDIA GPU', cpu: 'CPU' };
   try {
-    const r = await fetch('/api/health');
+    const r = await apiFetch('/api/health');
     const d = await r.json();
     const badge = document.getElementById('deviceBadge');
     if (badge) badge.textContent = labels[d.device] || d.device;
@@ -68,7 +88,7 @@ async function showDevice() {
 
 async function checkInitialStatus() {
   try {
-    const r = await fetch('/api/session/status');
+    const r = await apiFetch('/api/session/status');
     const d = await r.json();
     if (d.is_running) {
       State.isRunning = true;
@@ -113,7 +133,7 @@ function startSession() {
 
 async function loadTimetableDropdown() {
   try {
-    const r = await fetch('/api/timetable');
+    const r = await apiFetch('/api/timetable');
     const entries = await r.json();
     const selector = document.getElementById('timetable-selector');
     
@@ -130,7 +150,7 @@ async function loadTimetableDropdown() {
     entries.forEach(entry => {
       const option = document.createElement('option');
       option.value = entry.id;
-      option.textContent = `${days[entry.day_of_week]} ${entry.start_time}-${entry.end_time}: ${entry.subject}`;
+      option.textContent = `${days[entry.day_of_week]} ${escapeHtml(entry.start_time)}-${escapeHtml(entry.end_time)}: ${escapeHtml(entry.subject)}`;
       option.dataset.subject = entry.subject;
       option.dataset.instructor = entry.instructor;
       option.dataset.classroom = entry.classroom;
@@ -171,7 +191,7 @@ async function confirmStart() {
   showToast('Starting session…', 'info');
 
   try {
-    const r = await fetch(
+    const r = await apiFetch(
       `/api/session/start?session_name=${encodeURIComponent(name)}&subject=${encodeURIComponent(subject)}&instructor=${encodeURIComponent(instructor)}`,
       { method: 'POST' }
     );
@@ -190,7 +210,7 @@ async function confirmStart() {
 async function stopSession() {
   if (!confirm('Stop the current monitoring session?')) return;
   try {
-    const r = await fetch('/api/session/stop', { method: 'POST' });
+    const r = await apiFetch('/api/session/stop', { method: 'POST' });
     if (!r.ok) throw new Error(await r.text());
     State.isRunning = false;
     onSessionStopped();
@@ -209,7 +229,14 @@ function onSessionStarted() {
   // Video feed
   const src = `/api/stream/video?t=${Date.now()}`;
   const videoFeed = document.getElementById('videoFeed');
-  videoFeed.src = src;
+  if (authToken) {
+    videoSocket = socketAt('/ws/video');
+    videoSocket.onmessage = event => {
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
+      videoUrl = URL.createObjectURL(event.data);
+      videoFeed.src = videoUrl;
+    };
+  } else videoFeed.src = backend + src;
   videoFeed.classList.remove('hidden');
   document.getElementById('videoPlaceholder').classList.add('hidden');
 
@@ -238,6 +265,8 @@ function onSessionStopped() {
   document.getElementById('btnBreak').classList.add('hidden');
 
   const videoFeed = document.getElementById('videoFeed');
+  if (videoSocket) videoSocket.close();
+  if (videoUrl) URL.revokeObjectURL(videoUrl);
   videoFeed.src = '';
   videoFeed.classList.add('hidden');
   document.getElementById('videoPlaceholder').classList.remove('hidden');
@@ -279,7 +308,7 @@ function connectWebSocket() {
   if (State.ws) State.ws.close();
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const url = `${proto}://${location.host}/ws/metrics`;
-  State.ws = new WebSocket(url);
+  State.ws = socketAt('/ws/metrics');
 
   State.ws.onopen = () => {
     console.log('[WS] Connected');
@@ -319,7 +348,7 @@ function updateDashboard(data) {
   document.getElementById('kpiAttention').textContent = attn.toFixed(0);
   document.getElementById('kpiAttentionBar').style.width = `${attn}%`;
   document.getElementById('kpiStudents').textContent = student_count ?? 0;
-  document.getElementById('kpiFps').textContent = (fps ?? 0).toFixed(1);
+  document.getElementById('kpiFps').textContent = (data.preview_fps ?? fps ?? 0).toFixed(1);
 
   // ── Attention History → Chart ──────────────────────────────────────────────
   State.attentionHistory.push({ t: Date.now(), v: attn });
@@ -440,7 +469,7 @@ function showAlert(message, type = 'warning') {
   const section = document.getElementById('alertsSection');
   const div = document.createElement('div');
   div.className = `alert-toast ${type === 'danger' ? 'danger' : ''}`;
-  div.innerHTML = `<span>⚠️</span><span>${message}</span>`;
+  div.innerHTML = `<span>⚠️</span><span>${escapeHtml(message)}</span>`;
   section.prepend(div);
   if (section.children.length > 5) section.lastChild.remove();
 }
@@ -820,7 +849,7 @@ function drawBehaviourTimeChart(canvas, data) {
 async function loadAnalytics() {
   try {
     // Load sessions for dropdown
-    const sessions = await fetch('/api/sessions').then(r => r.json());
+    const sessions = await apiFetch('/api/sessions').then(r => r.json());
     const selector = document.getElementById('analytics-session-selector');
     
     // Populate dropdown
@@ -848,20 +877,20 @@ async function loadSelectedSessionAnalytics() {
     let data;
     if (selectedValue === 'current') {
       // Try current session first
-      let r = await fetch('/api/analytics/current');
+      let r = await apiFetch('/api/analytics/current');
       data = await r.json();
       
       // If no active session, get most recent
       if (data.error || !data.attention_distribution) {
-        const sessions = await fetch('/api/sessions').then(r => r.json());
+        const sessions = await apiFetch('/api/sessions').then(r => r.json());
         if (sessions.length > 0) {
-          r = await fetch(`/api/analytics/session/${sessions[0].id}`);
+          r = await apiFetch(`/api/analytics/session/${sessions[0].id}`);
           data = await r.json();
         }
       }
     } else {
       // Load specific session
-      const r = await fetch(`/api/analytics/session/${selectedValue}`);
+      const r = await apiFetch(`/api/analytics/session/${selectedValue}`);
       data = await r.json();
     }
     
@@ -1022,7 +1051,7 @@ function generateInsights(data) {
 // ─── Sessions Table ────────────────────────────────────────────────────────────
 async function loadSessions() {
   try {
-    const r = await fetch('/api/sessions');
+    const r = await apiFetch('/api/sessions');
     const sessions = await r.json();
     const tbody = document.getElementById('sessionsBody');
     if (!sessions.length) {
@@ -1036,9 +1065,9 @@ async function loadSessions() {
       return `
         <tr>
           <td>${s.id}</td>
-          <td><strong>${s.session_name || '—'}</strong></td>
-          <td>${s.subject || '—'}</td>
-          <td>${s.instructor || '—'}</td>
+          <td><strong>${escapeHtml(s.session_name || '—')}</strong></td>
+          <td>${escapeHtml(s.subject || '—')}</td>
+          <td>${escapeHtml(s.instructor || '—')}</td>
           <td>${started}</td>
           <td>${dur}</td>
           <td>${avg}</td>
@@ -1075,7 +1104,7 @@ function showToast(message, type = 'info') {
   const container = document.getElementById('toastContainer');
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
-  toast.innerHTML = `<span>${message}</span>`;
+  toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
   container.appendChild(toast);
   setTimeout(() => {
     toast.style.transition = 'opacity .3s';
@@ -1087,7 +1116,7 @@ function showToast(message, type = 'info') {
 // ─── Timetable Functions ──────────────────────────────────────────────────────
 async function loadTimetable() {
   try {
-    const r = await fetch('/api/timetable');
+    const r = await apiFetch('/api/timetable');
     const entries = await r.json();
     renderTimetableGrid(entries);
   } catch (e) {
@@ -1120,10 +1149,10 @@ function renderTimetableGrid(entries) {
       
       html += '<div class="tt-cell" onclick="addTimetableEntry(' + dayIdx + ', \'' + hourStr + ':00\')">';
       cellEntries.forEach(entry => {
-        html += `<div class="tt-entry" style="background:${entry.color_hex}" onclick="event.stopPropagation(); editTimetableEntry(${entry.id})">
-          <strong>${entry.subject}</strong><br>
-          <small>${entry.instructor}</small><br>
-          <small>${entry.start_time}-${entry.end_time}</small>
+        html += `<div class="tt-entry" style="background:${/^#[0-9a-f]{6}$/i.test(entry.color_hex) ? entry.color_hex : '#3B82F6'}" onclick="event.stopPropagation(); editTimetableEntry(${entry.id})">
+          <strong>${escapeHtml(entry.subject)}</strong><br>
+          <small>${escapeHtml(entry.instructor)}</small><br>
+          <small>${escapeHtml(entry.start_time)}-${escapeHtml(entry.end_time)}</small>
         </div>`;
       });
       html += '</div>';
@@ -1164,7 +1193,7 @@ function addTimetableEntry(dayIdx, time) {
 
 async function editTimetableEntry(id) {
   try {
-    const r = await fetch('/api/timetable');
+    const r = await apiFetch('/api/timetable');
     const entries = await r.json();
     const entry = entries.find(e => e.id === id);
     if (!entry) return;
@@ -1204,14 +1233,14 @@ async function saveTimetableEntry() {
     let r;
     if (id) {
       // Update existing
-      r = await fetch(`/api/timetable/${id}`, {
+      r = await apiFetch(`/api/timetable/${id}`, {
         method: 'PUT',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(data)
       });
     } else {
       // Create new
-      r = await fetch('/api/timetable', {
+      r = await apiFetch('/api/timetable', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(data)
@@ -1253,7 +1282,7 @@ async function startBreak(duration) {
   
   try {
     // Acknowledge break to backend
-    await fetch('/api/break/acknowledge', {
+    await apiFetch('/api/break/acknowledge', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({duration_minutes: duration})
@@ -1327,6 +1356,7 @@ function handleLogout() {
   if (confirm('Are you sure you want to logout?')) {
     localStorage.removeItem('classvision_user');
     sessionStorage.removeItem('classvision_user');
-    window.location.href = '/';
+    sessionStorage.removeItem('classvision_token');
+    window.location.href = loginPage;
   }
 }

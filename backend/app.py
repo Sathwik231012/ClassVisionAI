@@ -10,12 +10,14 @@ import cv2
 import time
 import asyncio
 import json
-import base64
+import os
+import secrets
+import hmac
 from datetime import datetime, timezone
 from typing import Optional, AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, HTTPException
+from fastapi import Request, FastAPI, WebSocket, WebSocketDisconnect, Depends, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -63,6 +65,62 @@ _last_break_check: float = 0
 _last_snapshot_save: float = 0
 
 
+class CameraPreview:
+    """One latest frame per session, shared by inference and all viewers."""
+
+    def __init__(self):
+        self.changed = asyncio.Condition()
+        self.sequence = 0
+        self.frame = None
+        self.jpeg = b""
+        self.running = True
+        self.fps = 0.0
+
+    async def wait_after(self, sequence):
+        async with self.changed:
+            await self.changed.wait_for(lambda: self.sequence != sequence or not self.running)
+            return self.running
+
+    async def close(self):
+        async with self.changed:
+            self.running = False
+            self.changed.notify_all()
+
+    async def capture(self, camera):
+        interval = 1 / config.TARGET_FPS
+        last = None
+        try:
+            while self.running:
+                started = time.monotonic()
+                ok, frame = await asyncio.to_thread(camera.read)
+                if ok and self.running:
+                    jpeg = await asyncio.to_thread(self.encode, frame, _latest_data)
+                    if jpeg:
+                        now = time.monotonic()
+                        if last is not None:
+                            instant = 1 / max(now - last, 0.001)
+                            self.fps = 0.8 * self.fps + 0.2 * instant if self.fps else instant
+                        last = now
+                        async with self.changed:
+                            self.frame, self.jpeg = frame, jpeg
+                            self.sequence += 1
+                            self.changed.notify_all()
+                await asyncio.sleep(max(0, interval - (time.monotonic() - started)))
+        finally:
+            await self.close()
+
+    @staticmethod
+    def encode(frame, metrics):
+        annotated = ClassroomPipeline.annotate(frame.copy(), metrics)
+        ok, jpeg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        return jpeg.tobytes() if ok else None
+
+
+_preview = None
+_workers = []
+_session_lock = asyncio.Lock()
+
+
 # ─── Lifespan ─────────────────────────────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -80,11 +138,11 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        if _current_session_id and _pipeline:
+        if _current_session_id:
             async with AsyncSessionLocal() as db:
-                await stop_session(db)
+                await _stop_session(db)
         else:
-            _stop_camera()
+            await _stop_camera()
     logger.info("ClassVisionAI backend shut down.")
 
 
@@ -95,10 +153,76 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Remote dashboard access requires explicit configuration.
+REMOTE_ORIGIN = os.getenv("FRONTEND_ORIGIN", "").rstrip("/")
+ADMIN_PASSWORD = os.getenv("CLASSVISION_PASSWORD", "")
+if REMOTE_ORIGIN and len(ADMIN_PASSWORD) < 16:
+    raise RuntimeError("Set CLASSVISION_PASSWORD to at least 16 characters for remote access.")
+
+_tokens = {}
+
+def valid_token(token):
+    return bool(token and _tokens.get(token, 0) > time.monotonic())
+
+@app.middleware("http")
+async def protect_api(request: Request, call_next):
+    if request.method != "OPTIONS" and request.url.path.startswith("/api/") and request.url.path != "/api/auth/login":
+        if ADMIN_PASSWORD:
+            token = request.headers.get("authorization", "").removeprefix("Bearer ")
+            if not valid_token(token):
+                return JSONResponse({"detail": "Sign in required"}, status_code=401)
+        elif request.headers.get("host", "").split(":")[0] not in {"localhost", "127.0.0.1", "[::1]"}:
+            return JSONResponse({"detail": "Remote access is disabled"}, status_code=403)
+    return await call_next(request)
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+@app.post("/api/auth/login")
+async def login(credentials: LoginRequest, request: Request):
+    if not ADMIN_PASSWORD and request.headers.get("host", "").split(":")[0] not in {"localhost", "127.0.0.1"}:
+        raise HTTPException(403, "Remote access is disabled")
+    password = ADMIN_PASSWORD or "demo123"
+    if credentials.username != "teacher" or not hmac.compare_digest(credentials.password.encode(), password.encode()):
+        raise HTTPException(401, "Invalid credentials")
+    for expired in [key for key, expiry in _tokens.items() if expiry <= time.monotonic()]:
+        _tokens.pop(expired, None)
+    token = secrets.token_urlsafe(32)
+    _tokens[token] = time.monotonic() + 12 * 3600
+    return {"token": token}
+
+async def authorize_socket(websocket):
+    if ADMIN_PASSWORD:
+        protocols = websocket.scope.get("subprotocols", [])
+        if not protocols or not valid_token(protocols[0]):
+            await websocket.close(code=1008)
+            return False
+        await websocket.accept(subprotocol=protocols[0])
+    else:
+        if websocket.headers.get("host", "").split(":")[0] not in {"localhost", "127.0.0.1"}:
+            await websocket.close(code=1008)
+            return False
+        await websocket.accept()
+    return True
+
+@app.websocket("/ws/video")
+async def video_socket(websocket: WebSocket):
+    if not await authorize_socket(websocket):
+        return
+    preview = _preview
+    sequence = 0
+    try:
+        while preview and await preview.wait_after(sequence):
+            sequence = preview.sequence
+            await websocket.send_bytes(preview.jpeg)
+    except WebSocketDisconnect:
+        pass
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[REMOTE_ORIGIN] if REMOTE_ORIGIN else ["http://localhost:8000", "http://127.0.0.1:8000"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -149,8 +273,16 @@ async def _save_snapshots(session_id: int, data: dict):
         logger.error(f"Failed to save student snapshots: {e}")
 
 
-def _stop_camera():
-    global _camera, _pipeline
+async def _stop_camera():
+    global _camera, _pipeline, _preview
+    if _preview:
+        await _preview.close()
+        results = await asyncio.gather(*_workers, return_exceptions=True)
+        for result in results:
+            if isinstance(result, Exception):
+                logger.error(f"Camera worker failed: {result}")
+        _workers.clear()
+        _preview = None
     if _camera:
         _camera.release()
         _camera = None
@@ -164,20 +296,12 @@ async def _frame_loop():
     """Background task: reads camera, runs pipeline, broadcasts to WS clients."""
     global _latest_data, _ws_clients, _last_break_check, _last_snapshot_save
     logger.info("Frame loop started.")
-    frame_interval = 1.0 / config.TARGET_FPS
-
-    while _pipeline and _camera and _camera.isOpened():
-        t0 = time.time()
-        ret, frame = _camera.read()
-        if not ret:
-            await asyncio.sleep(0.05)
-            continue
-
-        # Run pipeline in executor to avoid blocking event loop
-        loop = asyncio.get_event_loop()
-        annotated, data = await loop.run_in_executor(
-            None, _pipeline.process_frame, frame
-        )
+    preview = _preview
+    sequence = 0
+    while await preview.wait_after(sequence):
+        sequence = preview.sequence
+        data = await asyncio.to_thread(_pipeline.analyze_frame, preview.frame)
+        data["preview_fps"] = round(preview.fps, 1)
         _latest_data = data
 
         # Save student snapshots every SCORE_UPDATE_INTERVAL seconds
@@ -198,26 +322,16 @@ async def _frame_loop():
                     'time_since_last_break': recommendation.time_since_last_break
                 }
 
-        # Encode annotated frame to JPEG for streaming
-        _, jpeg_buf = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 75])
-        frame_b64 = base64.b64encode(jpeg_buf.tobytes()).decode("utf-8")
-        data["frame_b64"] = frame_b64
-
         # Broadcast to all WebSocket clients
         if _ws_clients:
             msg = json.dumps(data)
             dead = set()
             for ws in list(_ws_clients):
                 try:
-                    await ws.send_text(msg)
+                    await asyncio.wait_for(ws.send_text(msg), timeout=1)
                 except Exception:
                     dead.add(ws)
             _ws_clients -= dead
-
-        # Maintain target FPS
-        elapsed = time.time() - t0
-        sleep_time = max(0, frame_interval - elapsed)
-        await asyncio.sleep(sleep_time)
 
     logger.info("Frame loop ended.")
 
@@ -249,6 +363,12 @@ async def start_session(
     instructor: str = "",
     db: AsyncSession = Depends(get_db),
 ):
+    async with _session_lock:
+        return await _start_session(session_name, subject, instructor, db)
+
+
+async def _start_session(session_name, subject, instructor, db):
+    global _latest_data, _preview
     global _pipeline, _current_session_id, _break_advisor, _last_break_check, _last_snapshot_save
 
     if _pipeline and _pipeline.is_running:
@@ -281,17 +401,26 @@ async def start_session(
     _last_snapshot_save = 0
 
     # Launch background frame loop
-    asyncio.create_task(_frame_loop())
+    _latest_data = {}
+    _preview = CameraPreview()
+    _workers.extend([asyncio.create_task(_preview.capture(_camera)), asyncio.create_task(_frame_loop())])
 
     return {"status": "started", "session_id": session.id, "message": f"Session '{session_name}' started."}
 
 
 @app.post("/api/session/stop")
 async def stop_session(db: AsyncSession = Depends(get_db)):
+    async with _session_lock:
+        return await _stop_session(db)
+
+
+async def _stop_session(db):
     global _pipeline, _camera, _current_session_id, _break_advisor
 
     if not _pipeline:
         raise HTTPException(400, "No active session.")
+
+    await _stop_camera()
 
     # Save the final state so short sessions also have analytics
     await _save_snapshots(_current_session_id, _latest_data)
@@ -304,12 +433,11 @@ async def stop_session(db: AsyncSession = Depends(get_db)):
     if session:
         session.ended_at = datetime.utcnow()
         session.is_active = False
-        if _pipeline:
+        if _latest_data:
             session.avg_attention_score = _latest_data.get("class_attention", 0)
             session.total_students_detected = _latest_data.get("student_count", 0)
         await db.commit()
 
-    _stop_camera()
     _current_session_id = None
     _break_advisor = None
 
@@ -355,17 +483,13 @@ async def live_metrics():
 @app.get("/api/stream/video")
 async def video_stream():
     """MJPEG stream of annotated classroom feed."""
+    preview = _preview
+
     async def generate():
-        while _camera and _camera.isOpened() and _pipeline:
-            if "frame_b64" in _latest_data:
-                frame_bytes = base64.b64decode(_latest_data["frame_b64"])
-                yield (
-                    b"--frame\r\n"
-                    b"Content-Type: image/jpeg\r\n\r\n"
-                    + frame_bytes
-                    + b"\r\n"
-                )
-            await asyncio.sleep(1.0 / config.TARGET_FPS)
+        sequence = 0
+        while preview and await preview.wait_after(sequence):
+            sequence = preview.sequence
+            yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + preview.jpeg + b"\r\n"
 
     return StreamingResponse(
         generate(),
@@ -376,7 +500,8 @@ async def video_stream():
 @app.websocket("/ws/metrics")
 async def ws_metrics(websocket: WebSocket):
     """WebSocket — streams real-time metrics JSON to connected clients."""
-    await websocket.accept()
+    if not await authorize_socket(websocket):
+        return
     _ws_clients.add(websocket)
     logger.info(f"WebSocket client connected. Total: {len(_ws_clients)}")
     try:

@@ -16,9 +16,9 @@ Install dependencies using `python -m pip install -r requirements.txt`. Stop the
 
 Run `python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000` with one worker. From a second terminal run `cloudflared tunnel --url http://127.0.0.1:8000`. For testing, use the HTTPS URL printed by Cloudflare. A named tunnel is needed for a persistent hostname.
 
-Open https://classvisionai-showcase.vercel.app/full/ and enter the tunnel URL, username teacher, and the password configured locally in CLASSVISION_PASSWORD. Sessions and timetable entries are saved in TiDB. Live frames and metrics use authenticated WebSockets.
+Open https://classvisionai-showcase.vercel.app/full/ and sign in as teacher with the password configured locally in CLASSVISION_PASSWORD. The deployed login has a preset tunnel URL. Sessions and timetable entries are saved in TiDB. Live frames and metrics use authenticated WebSockets.
 
-Keep the local backend and tunnel running while using the dashboard. If the temporary tunnel restarts, enter its new URL.
+Keep the local backend and tunnel running while using the dashboard. If the temporary tunnel restarts, update the preset URL in the login pages and redeploy. For a restricted demo, set CLASSVISION_PASSWORD=demo123 and CLASSVISION_DEMO_ALLOWED_IPS to your public IP addresses. Bind the backend to loopback.
 
 ## Sync frontend changes
 

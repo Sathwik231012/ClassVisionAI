@@ -591,7 +591,6 @@
     <form id="loginForm" onsubmit="handleLogin(event)">
       <!-- Username Field -->
       <div class="form-group">
-        <div id="backend-field" hidden><label class="form-label" for="backend-url">Backend HTTPS tunnel URL</label><input id="backend-url" class="form-input" type="url" placeholder="https://example.trycloudflare.com" /></div>
         <label class="form-label" for="username">Username</label>
         <div class="input-wrapper">
           <input 
@@ -857,13 +856,13 @@
       submitBtn.disabled = true;
       
       const hosted = location.pathname.startsWith('/full/');
-      const backend = hosted ? document.getElementById('backend-url').value.trim().replace(/\/$/, '') : location.origin;
+      const backend = hosted ? 'https://researchers-parent-beast-automated.trycloudflare.com' : location.origin;
       try {
-        if (hosted && !/^https:\/\/[a-zA-Z0-9.-]+(?::[0-9]+)?$/.test(backend)) throw new Error('Enter the HTTPS tunnel URL.');
         const response = await fetch(backend + '/api/auth/login', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({username, password})
         });
+        if (response.status === 403) throw new Error('This demo is restricted to the configured internet connection.');
         if (!response.ok) throw new Error('Invalid credentials or backend unavailable.');
         const data = await response.json();
         sessionStorage.setItem('classvision_token', data.token);
@@ -882,8 +881,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       const user = localStorage.getItem('classvision_user') || sessionStorage.getItem('classvision_user');
       if (location.pathname.startsWith('/full/')) {
-        document.getElementById('backend-field').hidden = false;
-        document.getElementById('backend-url').value = sessionStorage.getItem('classvision_backend') || '';
+        document.getElementById('username').value = 'teacher';
       }
     });
   </script>

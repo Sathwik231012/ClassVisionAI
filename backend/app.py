@@ -156,8 +156,18 @@ app = FastAPI(
 # Remote dashboard access requires explicit configuration.
 REMOTE_ORIGIN = os.getenv("FRONTEND_ORIGIN", "").rstrip("/")
 ADMIN_PASSWORD = os.getenv("CLASSVISION_PASSWORD", "")
-if REMOTE_ORIGIN and len(ADMIN_PASSWORD) < 16:
-    raise RuntimeError("Set CLASSVISION_PASSWORD to at least 16 characters for remote access.")
+DEMO_ALLOWED_IPS = {ip.strip() for ip in os.getenv("CLASSVISION_DEMO_ALLOWED_IPS", "").split(",") if ip.strip()}
+if REMOTE_ORIGIN and len(ADMIN_PASSWORD) < 16 and not (ADMIN_PASSWORD == "demo123" and DEMO_ALLOWED_IPS):
+    raise RuntimeError("Set a strong remote password or configure the restricted demo IP allowlist.")
+
+def demo_connection_allowed(headers):
+    if ADMIN_PASSWORD != "demo123" or not DEMO_ALLOWED_IPS:
+        return True
+    # The tunnel sets CF-Connecting-IP itself. The backend must bind to loopback.
+    host = headers.get("host", "").split(":")[0]
+    if host in {"localhost", "127.0.0.1"} and not headers.get("cf-connecting-ip"):
+        return True
+    return headers.get("cf-connecting-ip") in DEMO_ALLOWED_IPS
 
 _tokens = {}
 
@@ -166,6 +176,9 @@ def valid_token(token):
 
 @app.middleware("http")
 async def protect_api(request: Request, call_next):
+    if request.method != "OPTIONS" and request.url.path.startswith("/api/"):
+        if not demo_connection_allowed(request.headers):
+            return JSONResponse({"detail": "This demo is restricted to the configured internet connection."}, status_code=403)
     if request.method != "OPTIONS" and request.url.path.startswith("/api/") and request.url.path != "/api/auth/login":
         if ADMIN_PASSWORD:
             token = request.headers.get("authorization", "").removeprefix("Bearer ")
@@ -193,6 +206,9 @@ async def login(credentials: LoginRequest, request: Request):
     return {"token": token}
 
 async def authorize_socket(websocket):
+    if not demo_connection_allowed(websocket.headers):
+        await websocket.close(code=1008)
+        return False
     if ADMIN_PASSWORD:
         protocols = websocket.scope.get("subprotocols", [])
         if not protocols or not valid_token(protocols[0]):

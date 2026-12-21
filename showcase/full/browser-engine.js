@@ -179,7 +179,7 @@ const BrowserClassVision = (() => {
     const highest = Object.entries(signals).sort((a,b) => b[1]-a[1])[0];
     return highest[1] >= 0.42 ? highest[0] : 'neutral';
   }
-  const expressionLabels = {neutral:'Relaxed expression', happy:'Smile', sad:'Frown', angry:'Brow lowered', surprise:'Wide eyes / open mouth', fear:'Wide eyes / stretched mouth', disgust:'Nose wrinkle'};
+  const expressionLabels = {neutral:'Neutral', happy:'Happy', sad:'Sad', angry:'Angry', surprise:'Surprise', fear:'Fear', disgust:'Disgust'};
   function headAngles(matrix) {
     if (!matrix || matrix.length !== 16) return {yaw: null, pitch: null};
     const degrees = 180 / Math.PI;

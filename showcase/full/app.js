@@ -6,25 +6,13 @@
 
 'use strict';
 
-const hosted = location.pathname.startsWith('/full/');
-const backend = hosted ? sessionStorage.getItem('classvision_backend') : location.origin;
-const authToken = sessionStorage.getItem('classvision_token');
-const loginPage = hosted ? '/full/' : '/';
+const loginPage = '/full/';
 function escapeHtml(value) {
   const span = document.createElement('span');
   span.textContent = String(value ?? '');
   return span.innerHTML;
 }
-let videoSocket, videoUrl;
-function apiFetch(path, options = {}) {
-  return fetch(backend + path, {...options, headers: {...options.headers, Authorization: 'Bearer ' + (authToken || '')}}).then(response => {
-    if (response.status === 401) location.href = loginPage;
-    return response;
-  });
-}
-function socketAt(path) {
-  return new WebSocket(backend.replace(/^http/, 'ws') + path, authToken ? [authToken] : []);
-}
+const apiFetch = BrowserClassVision.request;
 
 // ─── State ────────────────────────────────────────────────────────────────────
 const State = {
@@ -58,7 +46,7 @@ let behaviourTimeChart = null;
 document.addEventListener('DOMContentLoaded', () => {
   // Check authentication
   const user = localStorage.getItem('classvision_user') || sessionStorage.getItem('classvision_user');
-  if (!user || (hosted && (!backend || !authToken))) {
+  if (!user) {
     window.location.href = loginPage;
     return;
   }
@@ -77,13 +65,13 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 async function showDevice() {
-  const labels = { mps: 'MPS · Apple Silicon', cuda: 'CUDA · NVIDIA GPU', cpu: 'CPU' };
+  const labels = { Browser: 'Browser · On-device AI', mps: 'MPS · Apple Silicon', cuda: 'CUDA · NVIDIA GPU', cpu: 'CPU' };
   try {
     const r = await apiFetch('/api/health');
     const d = await r.json();
     const badge = document.getElementById('deviceBadge');
     if (badge) badge.textContent = labels[d.device] || d.device;
-  } catch (e) { /* backend not ready yet */ }
+  } catch (e) { /* browser storage is not ready */ }
 }
 
 async function checkInitialStatus() {
@@ -96,13 +84,13 @@ async function checkInitialStatus() {
       State.sessionStart = Date.now();
       onSessionStarted();
     }
-  } catch (e) { /* backend not ready yet */ }
+  } catch (e) { /* browser storage is not ready */ }
 }
 
 // ─── Page Navigation ──────────────────────────────────────────────────────────
 const PAGE_META = {
-  dashboard: { title: 'Dashboard',    sub: 'Overview · Real-time Classroom Intelligence' },
-  students:  { title: 'Students',     sub: 'Per-student attention & behaviour analysis' },
+  dashboard: { title: 'Dashboard',    sub: 'On-device classroom vision · Camera frames stay in this browser' },
+  students:  { title: 'Students',     sub: 'Per-track visual engagement and behaviour cues' },
   analytics: { title: 'Analytics',    sub: 'Trends & distributions' },
   sessions:  { title: 'Sessions',     sub: 'Session history & reports' },
   timetable: { title: 'Timetable',    sub: 'Weekly class schedule' },
@@ -195,7 +183,7 @@ async function confirmStart() {
       `/api/session/start?session_name=${encodeURIComponent(name)}&subject=${encodeURIComponent(subject)}&instructor=${encodeURIComponent(instructor)}`,
       { method: 'POST' }
     );
-    if (!r.ok) throw new Error(await r.text());
+    if (!r.ok) throw new Error((await r.json()).error || 'Operation failed');
     const d = await r.json();
     State.sessionId = d.session_id;
     State.sessionStart = Date.now();
@@ -211,7 +199,7 @@ async function stopSession() {
   if (!confirm('Stop the current monitoring session?')) return;
   try {
     const r = await apiFetch('/api/session/stop', { method: 'POST' });
-    if (!r.ok) throw new Error(await r.text());
+    if (!r.ok) throw new Error((await r.json()).error || 'Operation failed');
     State.isRunning = false;
     onSessionStopped();
     showToast('Session stopped', 'info');
@@ -226,19 +214,17 @@ function onSessionStarted() {
   document.getElementById('btnStop').classList.remove('hidden');
   document.getElementById('btnBreak').classList.remove('hidden');
 
-  // Video feed
-  const src = `/api/stream/video?t=${Date.now()}`;
-  const videoFeed = document.getElementById('videoFeed');
-  if (authToken) {
-    videoSocket = socketAt('/ws/video');
-    videoSocket.onmessage = event => {
-      if (videoUrl) URL.revokeObjectURL(videoUrl);
-      videoUrl = URL.createObjectURL(event.data);
-      videoFeed.src = videoUrl;
-    };
-  } else videoFeed.src = backend + src;
-  videoFeed.classList.remove('hidden');
+  document.getElementById('videoFeed').classList.remove('hidden');
+  document.getElementById('visionOverlay').classList.remove('hidden');
   document.getElementById('videoPlaceholder').classList.add('hidden');
+  BrowserClassVision.attach(data => {
+    State.latestData = data;
+    updateDashboard(data);
+  }, message => {
+    State.isRunning = false;
+    onSessionStopped();
+    showToast(message, 'error');
+  });
 
   // Live badge
   document.getElementById('liveBadge').textContent  = '● LIVE';
@@ -255,8 +241,7 @@ function onSessionStarted() {
   State.durationTimer = setInterval(updateSessionDuration, 1000);
   updateSessionDuration(); // Update immediately
 
-  // Connect WebSocket
-  connectWebSocket();
+  State.attentionHistory = [];
 }
 
 function onSessionStopped() {
@@ -264,11 +249,9 @@ function onSessionStopped() {
   document.getElementById('btnStop').classList.add('hidden');
   document.getElementById('btnBreak').classList.add('hidden');
 
-  const videoFeed = document.getElementById('videoFeed');
-  if (videoSocket) videoSocket.close();
-  if (videoUrl) URL.revokeObjectURL(videoUrl);
-  videoFeed.src = '';
-  videoFeed.classList.add('hidden');
+  document.getElementById('videoFeed').classList.add('hidden');
+  document.getElementById('visionOverlay').classList.add('hidden');
+  document.getElementById('visionStatus').textContent = 'Start a session to begin local analysis.';
   document.getElementById('videoPlaceholder').classList.remove('hidden');
 
   document.getElementById('liveBadge').textContent  = '● IDLE';
@@ -301,42 +284,6 @@ function updateSessionDuration() {
     const ss = String(elapsed % 60).padStart(2, '0');
     document.getElementById('kpiDuration').textContent = `${mm}:${ss}`;
   }
-}
-
-// ─── WebSocket ────────────────────────────────────────────────────────────────
-function connectWebSocket() {
-  if (State.ws) State.ws.close();
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const url = `${proto}://${location.host}/ws/metrics`;
-  State.ws = socketAt('/ws/metrics');
-
-  State.ws.onopen = () => {
-    console.log('[WS] Connected');
-    clearTimeout(State.reconnectTimer);
-    // Send ping every 20s to keep alive
-    State.ws._pingInterval = setInterval(() => {
-      if (State.ws && State.ws.readyState === WebSocket.OPEN) {
-        State.ws.send('ping');
-      }
-    }, 20000);
-  };
-
-  State.ws.onmessage = (event) => {
-    try {
-      const data = JSON.parse(event.data);
-      State.latestData = data;
-      updateDashboard(data);
-    } catch (e) { /* ignore malformed */ }
-  };
-
-  State.ws.onerror = (e) => { console.warn('[WS] Error', e); };
-
-  State.ws.onclose = () => {
-    clearInterval(State.ws?._pingInterval);
-    if (State.isRunning) {
-      State.reconnectTimer = setTimeout(connectWebSocket, State.reconnectDelay);
-    }
-  };
 }
 
 // ─── Dashboard Updater ────────────────────────────────────────────────────────
@@ -390,7 +337,7 @@ function updateDashboard(data) {
     }
     if (item) {
       const pct = total > 0 ? ((cnt / total) * 100).toFixed(0) : 0;
-      item.title = `${k}: ${cnt} students (${pct}%)`;
+      item.title = `${BrowserClassVision.expressionLabels[k]}: ${cnt} faces (${pct}%)`;
     }
   });
 
@@ -400,7 +347,7 @@ function updateDashboard(data) {
 
   // ── Alerts ─────────────────────────────────────────────────────────────────
   if (attn > 0 && attn < 35) {
-    showAlert(`Low class attention detected: ${attn.toFixed(0)}%`, 'danger');
+    showAlert(`Low visual engagement estimate: ${attn.toFixed(0)}%`, 'danger');
   }
 }
 
@@ -425,7 +372,7 @@ function updateStudentGrid(students) {
       <div class="sc-score-ring" style="border-color:${color};color:${color}">${score}</div>
       <div class="sc-label" style="color:${color}">${s.attention_label || ''}</div>
       <div class="sc-beh">📍 ${formatBehaviour(s.behaviour)}</div>
-      <div class="sc-emotion">${s.dominant_emotion ? '😶 ' + s.dominant_emotion : ''}</div>
+      <div class="sc-emotion">${s.expression_label || ''}</div>
     `;
     grid.appendChild(card);
   });
@@ -454,8 +401,8 @@ function updateStudentMiniList(students) {
 
 function formatBehaviour(b) {
   const map = {
-    attentive: 'Attentive', raised_hand: 'Raised Hand', side_talk: 'Side Talk',
-    phone_usage: 'Phone Usage', head_down: 'Head Down', unknown: 'Unknown'
+    attentive: 'Forward-facing', raised_hand: 'Raised Hand', side_talk: 'Turned / mouth open',
+    phone_usage: 'Phone nearby', head_down: 'Head Down', unknown: 'Unknown'
   };
   return map[b] || b;
 }
@@ -813,7 +760,7 @@ function drawBehaviourTimeChart(canvas, data) {
     // X-axis time labels (show every few bars)
     if (i % Math.max(1, Math.floor(displayData.length / 8)) === 0) {
       const time = new Date(point.timestamp);
-      const timeStr = time.toLocaleTimeString('en-US', {
+      const timeStr = time.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata',
         hour: '2-digit',
         minute: '2-digit',
         hour12: false
@@ -894,7 +841,7 @@ async function loadSelectedSessionAnalytics() {
       data = await r.json();
     }
 
-    if (!data || !data.attention_distribution) {
+    if (!data || !data.attention_distribution || !data.samples) {
       showEmptyAnalytics();
       return;
     }
@@ -910,7 +857,7 @@ async function loadSelectedSessionAnalytics() {
       emotions[a] > emotions[b] ? a : b, Object.keys(emotions)[0] || 'neutral'
     );
     document.getElementById('summary-emotion').textContent =
-      dominantEmotion ? dominantEmotion.charAt(0).toUpperCase() + dominantEmotion.slice(1) : '—';
+      Object.keys(emotions).length ? BrowserClassVision.expressionLabels[dominantEmotion] || dominantEmotion : '—';
 
     // Draw charts
     const distCanvas = document.getElementById('distributionChart');
@@ -941,6 +888,8 @@ function showEmptyAnalytics() {
   document.getElementById('summary-peak').textContent = '—';
   document.getElementById('summary-low').textContent = '—';
   document.getElementById('summary-emotion').textContent = '—';
+  drawPlaceholderChart(document.getElementById('distributionChart'), 'No data', 'Start a session');
+  drawPlaceholderChart(document.getElementById('behaviourTimeChart'), 'No data', 'Start a session');
   document.getElementById('emotionBreakdown').innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:40px;">No data available</p>';
   document.getElementById('insightsList').innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:40px;">Start a session to see insights</p>';
 }
@@ -950,7 +899,7 @@ function showEmotionBreakdown(emotions) {
   const total = Object.values(emotions).reduce((sum, val) => sum + val, 0);
 
   if (total === 0) {
-    container.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:40px;">No emotion data</p>';
+    container.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:40px;">No facial expression data</p>';
     return;
   }
 
@@ -971,7 +920,7 @@ function showEmotionBreakdown(emotions) {
     html += `
       <div class="emotion-bar-item">
         <div class="emotion-bar-label">
-          <span>${emotion.charAt(0).toUpperCase() + emotion.slice(1)}</span>
+          <span>${escapeHtml(BrowserClassVision.expressionLabels[emotion] || emotion)}</span>
           <span>${count} (${percentage}%)</span>
         </div>
         <div class="emotion-bar-track">
@@ -985,67 +934,14 @@ function showEmotionBreakdown(emotions) {
 }
 
 function generateInsights(data) {
-  const insights = [];
-
-  // Attention insights
-  if (data.avg_attention >= 70) {
-    insights.push({ icon: '✅', text: 'Excellent class engagement! Average attention above 70%.', type: 'success' });
-  } else if (data.avg_attention >= 50) {
-    insights.push({ icon: '👍', text: 'Good attention levels. Consider interactive activities to boost engagement.', type: 'info' });
-  } else {
-    insights.push({ icon: '⚠️', text: 'Low attention detected. Try breaking content into smaller segments.', type: 'warning' });
-  }
-
-  // Attention variance
-  const variance = data.peak_attention - data.lowest_attention;
-  if (variance > 50) {
-    insights.push({ icon: '📊', text: `High attention variance (${variance}%). Students may need more consistent pacing.`, type: 'info' });
-  }
-
-  // Behaviour insights
-  const dist = data.attention_distribution;
-  const lowAttention = (dist['0-20'] || 0) + (dist['21-40'] || 0);
-  const highAttention = (dist['61-80'] || 0) + (dist['81-100'] || 0);
-
-  if (highAttention > lowAttention * 2) {
-    insights.push({ icon: '🎯', text: 'Most students maintained high attention throughout the session.', type: 'success' });
-  }
-
-  // Emotion insights
-  const emotions = data.emotion_summary || {};
-  const totalEmotions = Object.values(emotions).reduce((sum, val) => sum + val, 0);
-  if (totalEmotions > 0) {
-    const happyPercent = ((emotions.happy || 0) / totalEmotions) * 100;
-    if (happyPercent > 40) {
-      insights.push({ icon: '😊', text: 'Positive classroom atmosphere detected with high happiness levels.', type: 'success' });
-    }
-  }
-
-  // Recommendations
-  if (data.avg_attention < 60) {
-    insights.push({ icon: '💡', text: 'Recommendation: Use more visual aids and interactive elements.', type: 'tip' });
-  }
-
   const container = document.getElementById('insightsList');
-  if (insights.length === 0) {
-    container.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:40px;">No insights available</p>';
-    return;
-  }
-
-  let html = '';
-  insights.forEach(insight => {
-    const colorClass = insight.type === 'success' ? 'insight-success' :
-                       insight.type === 'warning' ? 'insight-warning' :
-                       insight.type === 'tip' ? 'insight-tip' : 'insight-info';
-    html += `
-      <div class="insight-item ${colorClass}">
-        <span class="insight-icon">${insight.icon}</span>
-        <span class="insight-text">${insight.text}</span>
-      </div>
-    `;
-  });
-
-  container.innerHTML = html;
+  const samples = Object.values(data.attention_distribution || {}).reduce((sum,n) => sum+n,0);
+  container.replaceChildren();
+  const paragraph = document.createElement('p');
+  paragraph.textContent = samples
+    ? 'Visual engagement estimates averaged ' + data.avg_attention.toFixed(0) + '% across ' + samples + ' face samples. Review the activity timeline alongside classroom context.'
+    : 'Start a session and wait for detected faces to see a summary.';
+  container.append(paragraph);
 }
 
 // ─── Sessions Table ────────────────────────────────────────────────────────────
@@ -1106,6 +1002,7 @@ function showToast(message, type = 'info') {
   toast.className = `toast ${type}`;
   toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
   container.appendChild(toast);
+  while (container.children.length > 2) container.firstElementChild.remove();
   setTimeout(() => {
     toast.style.transition = 'opacity .3s';
     toast.style.opacity = '0';
@@ -1166,6 +1063,7 @@ function renderTimetableGrid(entries) {
 function showAddTimetableModal() {
   document.getElementById('ttModalTitle').textContent = 'Add Class to Timetable';
   document.getElementById('tt-id').value = '';
+  document.getElementById('tt-delete').classList.add('hidden');
   document.getElementById('tt-day').value = '0';
   document.getElementById('tt-start').value = '09:00';
   document.getElementById('tt-end').value = '10:00';
@@ -1179,6 +1077,7 @@ function showAddTimetableModal() {
 function addTimetableEntry(dayIdx, time) {
   document.getElementById('ttModalTitle').textContent = 'Add Class to Timetable';
   document.getElementById('tt-id').value = '';
+  document.getElementById('tt-delete').classList.add('hidden');
   document.getElementById('tt-day').value = dayIdx;
   document.getElementById('tt-start').value = time;
   const [h, m] = time.split(':');
@@ -1200,6 +1099,7 @@ async function editTimetableEntry(id) {
 
     document.getElementById('ttModalTitle').textContent = 'Edit Class';
     document.getElementById('tt-id').value = entry.id;
+    document.getElementById('tt-delete').classList.remove('hidden');
     document.getElementById('tt-day').value = entry.day_of_week;
     document.getElementById('tt-start').value = entry.start_time;
     document.getElementById('tt-end').value = entry.end_time;
@@ -1215,6 +1115,17 @@ async function editTimetableEntry(id) {
 
 function closeTimetableModal() {
   document.getElementById('timetableModal').classList.add('hidden');
+}
+
+async function deleteTimetableEntry() {
+  const id = document.getElementById('tt-id').value;
+  if (!id || !confirm('Remove this class from the timetable?')) return;
+  const response = await apiFetch(`/api/timetable/${id}`, {method: 'DELETE'});
+  if (response.ok) {
+    closeTimetableModal();
+    await loadTimetable();
+    showToast('Class removed', 'success');
+  }
 }
 
 async function saveTimetableEntry() {
@@ -1252,7 +1163,7 @@ async function saveTimetableEntry() {
       closeTimetableModal();
       loadTimetable();
     } else {
-      showToast('Failed to save entry', 'error');
+      showToast((await r.json()).error || 'Failed to save entry', 'error');
     }
   } catch (e) {
     showToast('Failed to save entry', 'error');
@@ -1281,7 +1192,7 @@ async function startBreak(duration) {
   closeBreakModal();
 
   try {
-    // Acknowledge break to backend
+    // Acknowledge break in the local session
     await apiFetch('/api/break/acknowledge', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -1357,6 +1268,7 @@ function handleLogout() {
     localStorage.removeItem('classvision_user');
     sessionStorage.removeItem('classvision_user');
     sessionStorage.removeItem('classvision_token');
+    BrowserClassVision.endSession();
     window.location.href = loginPage;
   }
 }

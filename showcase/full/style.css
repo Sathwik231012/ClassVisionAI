@@ -2148,3 +2148,13 @@ canvas {
 /* ══════════════════════════════════════════════════════════════════════════
    End of Academic Observatory Theme
    ══════════════════════════════════════════════════════════════════════════ */
+
+.video-container .video-feed, .video-container .video-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.video-container .video-overlay { pointer-events: none; }
+.video-container .hidden { display: none; }

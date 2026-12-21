@@ -68,7 +68,7 @@
   <header class="topbar">
     <div class="topbar-left">
       <h1 class="page-title" id="pageTitle">Dashboard</h1>
-      <div class="breadcrumb" id="breadcrumb">Overview · Real-time Classroom Intelligence</div>
+      <div class="breadcrumb" id="breadcrumb">On-device classroom vision · Camera frames stay in this browser</div>
     </div>
     <div class="topbar-right">
       <div class="session-controls">
@@ -116,7 +116,7 @@
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         </div>
         <div class="kpi-content">
-          <span class="kpi-label">Class Attention</span>
+          <span class="kpi-label">Visual Engagement</span>
           <span class="kpi-value" id="kpiAttention">—</span>
           <span class="kpi-unit">%</span>
         </div>
@@ -128,7 +128,7 @@
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         </div>
         <div class="kpi-content">
-          <span class="kpi-label">Students Detected</span>
+          <span class="kpi-label">Faces Tracked</span>
           <span class="kpi-value" id="kpiStudents">0</span>
           <span class="kpi-unit">in frame</span>
         </div>
@@ -188,8 +188,10 @@
           <span class="card-title">Live Classroom Feed</span>
           <div class="live-badge" id="liveBadge">● IDLE</div>
         </div>
+        <p id="visionStatus" role="status" class="card-sub" style="padding:0 16px 10px">Start a session to begin local analysis.</p>
         <div class="video-container">
-          <img id="videoFeed" src="" alt="Camera Feed" class="video-feed hidden" />
+          <video id="videoFeed" class="video-feed hidden" autoplay muted playsinline aria-label="Live classroom camera"></video>
+          <canvas id="visionOverlay" class="video-overlay hidden" aria-hidden="true"></canvas>
           <div class="video-placeholder" id="videoPlaceholder">
             <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15 10l4.553-2.069A1 1 0 0 1 21 8.82v6.361a1 1 0 0 1-1.447.894L15 14M3 8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8z"/></svg>
             <p>Start a session to begin monitoring</p>
@@ -204,7 +206,7 @@
         </div>
         <div class="behaviour-chart" id="behaviourChart">
           <div class="beh-row" data-beh="attentive">
-            <span class="beh-label">Attentive</span>
+            <span class="beh-label">Forward-facing</span>
             <div class="beh-bar-bg"><div class="beh-bar beh-attentive" id="bar-attentive" style="width:0%"></div></div>
             <span class="beh-count" id="cnt-attentive">0</span>
           </div>
@@ -214,12 +216,12 @@
             <span class="beh-count" id="cnt-raised_hand">0</span>
           </div>
           <div class="beh-row" data-beh="side_talk">
-            <span class="beh-label">Side Talk</span>
+            <span class="beh-label">Turned / mouth open</span>
             <div class="beh-bar-bg"><div class="beh-bar beh-side" id="bar-side_talk" style="width:0%"></div></div>
             <span class="beh-count" id="cnt-side_talk">0</span>
           </div>
           <div class="beh-row" data-beh="phone_usage">
-            <span class="beh-label">Phone Usage</span>
+            <span class="beh-label">Phone nearby</span>
             <div class="beh-bar-bg"><div class="beh-bar beh-phone" id="bar-phone_usage" style="width:0%"></div></div>
             <span class="beh-count" id="cnt-phone_usage">0</span>
           </div>
@@ -231,10 +233,10 @@
         </div>
       </div>
 
-      <!-- Attention Timeline -->
+      <!-- Visual Engagement Timeline -->
       <div class="card card-timeline">
         <div class="card-header">
-          <span class="card-title">Attention Timeline</span>
+          <span class="card-title">Visual Engagement Timeline</span>
           <span class="card-sub">Last 60 seconds</span>
         </div>
         <canvas id="attentionChart" height="120"></canvas>
@@ -243,16 +245,16 @@
       <!-- Emotion Ring -->
       <div class="card card-emotion">
         <div class="card-header">
-          <span class="card-title">Emotion Distribution</span>
+          <span class="card-title">Facial Expression Distribution</span>
         </div>
         <div class="emotion-rings" id="emotionRings">
-          <div class="emotion-item" id="emo-neutral"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Neutral</span></div>
-          <div class="emotion-item" id="emo-happy"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Happy</span></div>
-          <div class="emotion-item" id="emo-sad"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Sad</span></div>
-          <div class="emotion-item" id="emo-angry"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Angry</span></div>
-          <div class="emotion-item" id="emo-surprise"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Surprise</span></div>
-          <div class="emotion-item" id="emo-fear"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Fear</span></div>
-          <div class="emotion-item" id="emo-disgust"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Disgust</span></div>
+          <div class="emotion-item" id="emo-neutral"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Relaxed</span></div>
+          <div class="emotion-item" id="emo-happy"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Smile</span></div>
+          <div class="emotion-item" id="emo-sad"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Frown</span></div>
+          <div class="emotion-item" id="emo-angry"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Brows lowered</span></div>
+          <div class="emotion-item" id="emo-surprise"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Wide eyes / mouth</span></div>
+          <div class="emotion-item" id="emo-fear"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Wide eyes / stretch</span></div>
+          <div class="emotion-item" id="emo-disgust"><div class="emo-bar-wrap"><div class="emo-fill" style="height:0%"></div></div><span class="emo-name">Nose wrinkle</span></div>
         </div>
       </div>
     </div>
@@ -266,7 +268,7 @@
   <section class="page" id="page-students">
     <div class="card">
       <div class="card-header">
-        <span class="card-title">Student Attention Grid</span>
+        <span class="card-title">Student Visual Cues</span>
         <span class="card-sub" id="studentCount">0 students in frame</span>
       </div>
       <div class="student-grid" id="studentGrid">
@@ -298,7 +300,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
         </div>
         <div class="summary-content">
-          <span class="summary-label">Average Attention</span>
+          <span class="summary-label">Average Visual Score</span>
           <span class="summary-value" id="summary-avg">—</span>
         </div>
       </div>
@@ -308,7 +310,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
         </div>
         <div class="summary-content">
-          <span class="summary-label">Peak Attention</span>
+          <span class="summary-label">Peak Visual Score</span>
           <span class="summary-value" id="summary-peak">—</span>
         </div>
       </div>
@@ -318,7 +320,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 17 13.5 8.5 8.5 13.5 2 7"/><polyline points="16 17 22 17 22 11"/></svg>
         </div>
         <div class="summary-content">
-          <span class="summary-label">Lowest Attention</span>
+          <span class="summary-label">Lowest Visual Score</span>
           <span class="summary-value" id="summary-low">—</span>
         </div>
       </div>
@@ -328,7 +330,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
         </div>
         <div class="summary-content">
-          <span class="summary-label">Dominant Emotion</span>
+          <span class="summary-label">Dominant Expression</span>
           <span class="summary-value" id="summary-emotion">—</span>
         </div>
       </div>
@@ -338,7 +340,7 @@
     <div class="analytics-grid">
       <div class="card">
         <div class="card-header">
-          <span class="card-title">Attention Score Distribution</span>
+          <span class="card-title">Visual Engagement Distribution</span>
           <span class="card-sub">How students performed overall</span>
         </div>
         <canvas id="distributionChart" height="200"></canvas>
@@ -362,7 +364,7 @@
 
       <div class="card">
         <div class="card-header">
-          <span class="card-title">Emotion Breakdown</span>
+          <span class="card-title">Facial Expression Breakdown</span>
           <span class="card-sub">Student emotional states detected</span>
         </div>
         <div class="emotion-breakdown" id="emotionBreakdown">
@@ -399,7 +401,7 @@
               <th>Instructor</th>
               <th>Started</th>
               <th>Duration</th>
-              <th>Avg Attention</th>
+              <th>Avg Visual Score</th>
               <th>Status</th>
             </tr>
           </thead>
@@ -507,6 +509,7 @@
       </div>
     </div>
     <div class="modal-footer">
+      <button class="btn btn-stop hidden" id="tt-delete" onclick="deleteTimetableEntry()">Remove class</button>
       <button class="btn btn-ghost" onclick="closeTimetableModal()">Cancel</button>
       <button class="btn btn-start" onclick="saveTimetableEntry()">Save</button>
     </div>
@@ -543,6 +546,7 @@
 <!-- ══ TOAST ══════════════════════════════════════════════════════════════ -->
 <div class="toast-container" id="toastContainer"></div>
 
+<script src="/full/browser-engine.js"></script>
 <script src="/full/app.js"></script>
 </body>
 </html>

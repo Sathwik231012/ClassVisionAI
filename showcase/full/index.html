@@ -585,7 +585,7 @@
     <!-- Form Section -->
     <div class="form-header">
       <div class="form-title">Welcome Back</div>
-      <div class="form-subtitle">Sign in to your dashboard</div>
+      <div class="form-subtitle">Demo sign-in · camera and records stay in this browser</div>
     </div>
 
     <form id="loginForm" onsubmit="handleLogin(event)">
@@ -645,7 +645,7 @@
           </div>
           <span class="checkbox-label">Remember me</span>
         </label>
-        <a href="#" class="forgot-link">Forgot password?</a>
+        <span class="forgot-link">Demo password: demo123</span>
       </div>
 
       <!-- Submit Button -->
@@ -855,22 +855,15 @@
       submitBtn.classList.add('loading');
       submitBtn.disabled = true;
 
-      const hosted = location.pathname.startsWith('/full/');
-      const backend = hosted ? 'https://trusted-flowers-worker-seen.trycloudflare.com' : location.origin;
       try {
-        const response = await fetch(backend + '/api/auth/login', {
-          method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({username, password})
-        });
-        if (response.status === 403) throw new Error('This demo is restricted to the configured internet connection.');
-        if (!response.ok) throw new Error('Invalid credentials or backend unavailable.');
-        const data = await response.json();
-        sessionStorage.setItem('classvision_token', data.token);
+        if (username !== 'teacher' || password !== 'demo123') throw new Error('Enter teacher and demo123.');
         sessionStorage.setItem('classvision_user', username);
-        if (hosted) sessionStorage.setItem('classvision_backend', backend);
-        window.location.href = hosted ? '/full/app.html' : '/app';
+        if (document.getElementById('remember').checked) localStorage.setItem('classvision_user', username);
+        sessionStorage.removeItem('classvision_token');
+        sessionStorage.removeItem('classvision_backend');
+        window.location.href = '/full/app.html';
       } catch (error) {
-        errorText.textContent = error instanceof TypeError ? 'Cannot reach the local backend. Check that ClassVisionAI and its tunnel are running.' : error.message;
+        errorText.textContent = error.message || 'Unable to sign in on this browser.';
         errorMessage.classList.add('show');
         submitBtn.classList.remove('loading');
         submitBtn.disabled = false;
@@ -879,10 +872,7 @@
 
     // Check if already logged in
     window.addEventListener('DOMContentLoaded', () => {
-      const user = localStorage.getItem('classvision_user') || sessionStorage.getItem('classvision_user');
-      if (location.pathname.startsWith('/full/')) {
-        document.getElementById('username').value = 'teacher';
-      }
+      document.getElementById('username').value = 'teacher';
     });
   </script>
 </body>

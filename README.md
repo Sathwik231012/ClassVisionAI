@@ -2,7 +2,9 @@
 
 > AI-powered real-time student attention and behaviour analysis system with a premium dark "Academic Observatory" theme.
 
-**Project page:** [classvisionai-showcase.vercel.app](https://classvisionai-showcase.vercel.app)
+**Live dashboard:** [classvisionai-showcase.vercel.app](https://classvisionai-showcase.vercel.app)
+
+**Project overview and demo:** [View showcase](https://classvisionai-showcase.vercel.app/project.html#demo)
 
 ## 🚀 Quick Start
 

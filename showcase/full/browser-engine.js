@@ -225,7 +225,7 @@ const BrowserClassVision = (() => {
       const raw = 100 * (.6*gaze + .4*weight[behaviour]);
       const score = Math.round(track.score === null ? raw : .3*raw + .7*track.score);
       track.score = score;
-      const label = score >= 80 ? 'Forward-facing' : score >= 60 ? 'Mostly forward' : score >= 40 ? 'Mixed cues' : 'Away-facing';
+      const label = score >= 80 ? 'Attentive' : score >= 60 ? 'Mostly forward' : score >= 40 ? 'Mixed cues' : 'Away-facing';
       const color = score >= 80 ? '#22c55e' : score >= 60 ? '#84cc16' : score >= 40 ? '#f59e0b' : '#ef4444';
       return {track_id: track.id, bbox: face.box, attention_score: score, attention_label: label,
         attention_color: color, behaviour, dominant_emotion: expression, expression_label: expressionLabels[expression]};

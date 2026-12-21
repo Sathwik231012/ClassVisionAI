@@ -401,7 +401,7 @@ function updateStudentMiniList(students) {
 
 function formatBehaviour(b) {
   const map = {
-    attentive: 'Forward-facing', raised_hand: 'Raised Hand', side_talk: 'Turned / mouth open',
+    attentive: 'Attentive', raised_hand: 'Raised Hand', side_talk: 'Side Talk',
     phone_usage: 'Phone nearby', head_down: 'Head Down', unknown: 'Unknown'
   };
   return map[b] || b;

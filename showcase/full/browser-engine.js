@@ -60,6 +60,9 @@ const BrowserClassVision = (() => {
       }
       for (const student of students) {
         const score = student.attention_score;
+        if (student.behaviour in behaviour) behaviour[student.behaviour]++;
+        if (student.dominant_emotion) stats.emotion_summary[student.dominant_emotion] = (stats.emotion_summary[student.dominant_emotion] || 0) + 1;
+        if (score === null) continue;
         stats.attention_distribution[bins[Math.min(4, Math.max(0, Math.ceil(score / 20) - 1))]]++;
         stats.lowest_attention = stats.samples ? Math.min(stats.lowest_attention, score) : score;
         stats.peak_attention = Math.max(stats.peak_attention, score);
@@ -67,11 +70,9 @@ const BrowserClassVision = (() => {
         stats.total += score;
         point.total += score;
         point.count++;
-        if (student.behaviour in behaviour) behaviour[student.behaviour]++;
-        if (student.dominant_emotion) stats.emotion_summary[student.dominant_emotion] = (stats.emotion_summary[student.dominant_emotion] || 0) + 1;
       }
-      point.avg_score = point.total / point.count;
-      stats.avg_attention = stats.total / stats.samples;
+      point.avg_score = point.count ? point.total / point.count : 0;
+      stats.avg_attention = stats.samples ? stats.total / stats.samples : 0;
       active.avg_attention_score = stats.avg_attention;
       active.total_students_detected = Math.max(active.total_students_detected, students.length);
     }
@@ -187,48 +188,117 @@ const BrowserClassVision = (() => {
             pitch: Math.atan2(-matrix[9], Math.hypot(matrix[8], matrix[10])) * degrees};
   }
   function contains(box, point) { return point[0] >= box[0] && point[0] <= box[2] && point[1] >= box[1] && point[1] <= box[3]; }
-  function classify(face, angles, result) {
-    const head = center(face.box);
-    let bestPose = null, distance = 0.12;
-    for (const landmarks of result.poses) {
-      const nose = landmarks[0];
-      if (!nose || nose.visibility < 0.4) continue;
-      const d = Math.hypot(nose.x - head[0], nose.y - head[1]);
-      if (d < distance) { distance = d; bestPose = landmarks; }
-    }
-    if (bestPose) {
-      for (const [wrist, shoulder] of [[15,11],[16,12]]) {
-        const w = bestPose[wrist], s = bestPose[shoulder];
-        if (w?.visibility > 0.6 && s?.visibility > 0.6 && w.y < s.y - 0.045) return 'raised_hand';
-      }
-    }
-    const detections = result.objects.map(({name, box}) => ({
+  function normalizeObjects(result) {
+    return result.objects.map(({name, box}) => ({
       name, box: [box.originX/result.width, box.originY/result.height,
         (box.originX+box.width)/result.width, (box.originY+box.height)/result.height]
     }));
-    const bodies = detections.filter(d => d.name === 'person' && contains(d.box, head));
-    const body = bodies.sort((a,b) => (a.box[2]-a.box[0])*(a.box[3]-a.box[1])-(b.box[2]-b.box[0])*(b.box[3]-b.box[1]))[0];
-    if (body && detections.some(d => d.name === 'cell phone' && contains(body.box, center(d.box)))) return 'phone_usage';
-    if (angles.pitch !== null && angles.pitch < -20) return 'head_down';
-    if (angles.yaw !== null && Math.abs(angles.yaw) > 30 && (face.expression.jawOpen || 0) > 0.18) return 'side_talk';
-    return angles.yaw !== null && Math.abs(angles.yaw) <= 30 && Math.abs(angles.pitch) <= 25 ? 'attentive' : 'unknown';
   }
+  function matchPeople(result) {
+    const detections = normalizeObjects(result);
+    const bodies = detections.filter(d => d.name === 'person');
+    const used = new Set();
+    const candidates = result.faces.map(face => {
+      const body = bodies.filter(b => !used.has(b) && contains(b.box, center(face.box)))
+        .sort((a,b) => boxDistance(face.box, [a.box[0],a.box[1],a.box[2],a.box[1]+(a.box[3]-a.box[1])*.45]) -
+          boxDistance(face.box, [b.box[0],b.box[1],b.box[2],b.box[1]+(b.box[3]-b.box[1])*.45]))[0];
+      if (body) used.add(body);
+      return {...face, body:body?.box};
+    });
+    for (const body of bodies) {
+      if (used.has(body)) continue;
+      const [x,y,right,bottom] = body.box;
+      const width = right-x, height = bottom-y;
+      const headBox = [x+width*.2,y,right-width*.2,y+height*.3];
+      candidates.push({box:headBox, body:body.box, matrix:null, expression:{}, faceUnavailable:true});
+    }
+    return {candidates, phones:detections.filter(d => d.name === 'cell phone')};
+  }
+  function classify(face, angles, poses, phones) {
+    const head = center(face.box);
+    const faceHeight = face.box[3]-face.box[1];
+    let bestPose = null, distance = Math.max(.055, faceHeight*.8);
+    for (const landmarks of poses) {
+      const nose = landmarks[0];
+      if (!nose || nose.visibility < .4) continue;
+      const d = Math.hypot(nose.x-head[0], nose.y-head[1]);
+      if (d < distance || (!bestPose && face.faceUnavailable && face.body && contains(face.body,[nose.x,nose.y]))) {
+        distance = d; bestPose = landmarks;
+      }
+    }
+
+    // Scale pose thresholds to the person's region, as the Python crop-based classifier does.
+    const bodyHeight = Math.max(.10, face.body ? face.body[3]-face.body[1] : faceHeight*4);
+    const bodyWidth = Math.max(.08, face.body ? face.body[2]-face.body[0] : (face.box[2]-face.box[0])*2.5);
+    const pitchDown = angles.pitch === null ? null : -angles.pitch;
+    const visible = (point, confidence=.5) => point && point.visibility > confidence;
+    const nearbyPhone = face.body && phones.some(phone => contains(face.body, center(phone.box)));
+
+    if (bestPose) {
+      const [nose, leftShoulder, rightShoulder, leftElbow, rightElbow, leftWrist, rightWrist] = [0,11,12,13,14,15,16].map(index => bestPose[index]);
+      for (const [wrist, shoulder] of [[leftWrist,leftShoulder],[rightWrist,rightShoulder]]) {
+        if (visible(wrist) && visible(shoulder) && wrist.y < shoulder.y-.10*bodyHeight) return 'raised_hand';
+      }
+      const shouldersVisible = visible(leftShoulder,.4) && visible(rightShoulder,.4);
+      const shoulderY = shouldersVisible ? (leftShoulder.y+rightShoulder.y)/2 : head[1]+faceHeight;
+      const wrists = [leftWrist,rightWrist].filter(wrist => visible(wrist,.35));
+      const normDistance = (a,b) => Math.hypot((a.x-b.x)/bodyWidth,(a.y-b.y)/bodyHeight);
+      const wristNearFace = visible(nose,.35) && wrists.some(wrist => normDistance(wrist,nose)<.30);
+      const wristInPhoneZone = visible(nose,.35) && wrists.some(wrist => wrist.y>nose.y && wrist.y<shoulderY+.15*bodyHeight);
+      const twoHandsTogether = wrists.length===2 && normDistance(wrists[0],wrists[1])<.20;
+      const armBent = [[leftElbow,leftWrist],[rightElbow,rightWrist]].some(([elbow,wrist]) => visible(elbow,.35)&&visible(wrist,.35)&&wrist.y<elbow.y);
+      const lookingDown = pitchDown !== null && pitchDown>10;
+      const phoneAtWrist = face.body && phones.some(phone => {
+        const [x,y]=center(phone.box);
+        return contains(face.body,[x,y]) && wrists.some(wrist => normDistance(wrist,{x,y})<.22);
+      });
+      if (phoneAtWrist || (nearbyPhone && lookingDown) ||
+          (lookingDown && (wristNearFace || twoHandsTogether || (wristInPhoneZone && armBent))) ||
+          (wristInPhoneZone && twoHandsTogether)) return 'phone_usage';
+      if ((pitchDown !== null && pitchDown>35) ||
+          (visible(nose,.4) && shouldersVisible && nose.y>shoulderY-.05*bodyHeight)) return 'head_down';
+      if ((angles.yaw !== null && Math.abs(angles.yaw)>40) ||
+          (visible(bestPose[7],.3) && visible(bestPose[8],.3) && Math.abs(bestPose[7].visibility-bestPose[8].visibility)>.5)) return 'side_talk';
+      return face.faceUnavailable ? 'unknown' : 'attentive';
+    }
+    if (nearbyPhone && pitchDown !== null && pitchDown>10) return 'phone_usage';
+    if (pitchDown !== null && pitchDown>35) return 'head_down';
+    if (angles.yaw !== null && Math.abs(angles.yaw)>40) return 'side_talk';
+    return angles.yaw !== null && Math.abs(angles.yaw)<=30 && Math.abs(angles.pitch)<=25 ? 'attentive' : 'unknown';
+  }
+
+  function expressionWeight(scores) {
+    if (!scores) return .5;
+    const positive = scores.happy + .5*scores.surprise + .3*scores.neutral;
+    const negative = scores.sad + scores.angry + scores.disgust + .7*scores.fear;
+    return .2 + .8*(Math.max(-1,Math.min(1,positive-negative))+1)/2;
+  }
+
   function faceStudents(result, now) {
-    const assigned = trackFaces(result.faces, now);
-    const weight = {attentive: 1, raised_hand: .95, head_down: .3, phone_usage: .2, side_talk: .4, unknown: .5};
-    return result.faces.map((face, i) => {
+    const {candidates, phones} = matchPeople(result);
+    const assigned = trackFaces(candidates, now);
+    const weight = {attentive:1, raised_hand:1, head_down:0, phone_usage:.1, side_talk:.3, unknown:.5};
+    return candidates.map((face,i) => {
       const track = assigned[i], angles = headAngles(face.matrix);
-      const behaviour = classify(face, angles, result);
-      const expression = facialExpression(face.expression);
-      const gaze = angles.yaw === null ? .5 : Math.max(0, 1 - Math.max(0, Math.abs(angles.yaw)-25)*.012 - Math.max(0, Math.abs(angles.pitch)-20)*.018);
-      // Visual engagement proxy based on head direction and observable behaviour.
-      const raw = 100 * (.6*gaze + .4*weight[behaviour]);
-      const score = Math.round(track.score === null ? raw : .3*raw + .7*track.score);
+      const behaviour = classify(face, angles, result.poses, phones);
+      if (face.emotionScores) {
+        track.emotionScores = face.emotionScores;
+        track.emotionAt = now;
+      }
+      const scores = !face.faceUnavailable && now-(track.emotionAt || 0)<5500 ? track.emotionScores : null;
+      const expression = face.faceUnavailable ? null : scores
+        ? Object.entries(scores).sort((a,b)=>b[1]-a[1])[0][0]
+        : facialExpression(face.expression);
+      const gaze = angles.yaw === null ? .5 : Math.max(0,1-Math.max(0,Math.abs(angles.yaw)-25)*.012-Math.max(0,Math.abs(angles.pitch)-20)*.018);
+      const raw = 100*(.45*gaze+.35*weight[behaviour]+.20*expressionWeight(scores));
+      const available = !face.faceUnavailable || behaviour !== 'unknown';
+      const score = available ? Math.round(track.score === null ? raw : .3*raw+.7*track.score) : null;
       track.score = score;
-      const label = score >= 80 ? 'Attentive' : score >= 60 ? 'Mostly forward' : score >= 40 ? 'Mixed cues' : 'Away-facing';
-      const color = score >= 80 ? '#22c55e' : score >= 60 ? '#84cc16' : score >= 40 ? '#f59e0b' : '#ef4444';
-      return {track_id: track.id, bbox: face.box, attention_score: score, attention_label: label,
-        attention_color: color, behaviour, dominant_emotion: expression, expression_label: expressionLabels[expression]};
+      const label = score === null ? 'Insufficient cues' : score>=80 ? 'Highly Attentive' : score>=60 ? 'Attentive' : score>=40 ? 'Partially Attentive' : score>=20 ? 'Distracted' : 'Not Attentive';
+      const color = score === null ? '#94a3b8' : score>=80 ? '#22c55e' : score>=60 ? '#84cc16' : score>=40 ? '#f59e0b' : score>=20 ? '#f97316' : '#ef4444';
+      return {track_id:track.id, bbox:face.body || face.box, attention_score:score, attention_label:label,
+        attention_color:color, behaviour, dominant_emotion:expression, expression_label:expressionLabels[expression] || '',
+        expression_source: scores ? 'DeepFace' : face.faceUnavailable ? null : 'landmarks'};
     });
   }
   function draw(students) {
@@ -242,7 +312,7 @@ const BrowserClassVision = (() => {
       const x = x1*w, y = y1*h, width = (x2-x1)*w, height = (y2-y1)*h;
       ctx.strokeStyle = student.attention_color;
       ctx.strokeRect(x,y,width,height);
-      const text = '#' + student.track_id + ' · ' + student.attention_score + '%';
+      const text = '#' + student.track_id + ' · ' + (student.attention_score === null ? '—' : student.attention_score + '%');
       ctx.fillStyle = '#122238';
       ctx.fillRect(x, Math.max(0,y-24), ctx.measureText(text).width+8,24);
       ctx.fillStyle = '#fff';
@@ -277,11 +347,11 @@ const BrowserClassVision = (() => {
     worker.onmessage = ({data}) => {
       if (generation !== id) return;
       if (data.type === 'error') { fail(data.message); return; }
-      if (data.type === 'progress') { status.textContent = data.message; return; }
+      if (data.type === 'progress' || data.type === 'warning') { status.textContent = data.message; return; }
       if (data.type === 'ready') {
         clearTimeout(loadingTimer);
-        const missing = [!data.pose && 'body pose', !data.objects && 'phone detection'].filter(Boolean);
-        status.textContent = missing.length ? 'Face analysis active. Unavailable: ' + missing.join(', ') : 'On-device face, body and object analysis active.';
+        const missing = [!data.pose && 'body pose', !data.objects && 'phone detection', !data.emotion && 'trained expression model'].filter(Boolean);
+        status.textContent = missing.length ? 'Face analysis active. Unavailable: ' + missing.join(', ') : 'On-device face, body, object and DeepFace expression analysis active.';
         captureTimer = setInterval(async () => {
           if (busy || generation !== id || video.readyState < 2) return;
           busy = true;
@@ -299,12 +369,13 @@ const BrowserClassVision = (() => {
       if (Number.isFinite(count) && t > lastFrameTime) previewFps = (count - lastFrameCount)*1000/(t-lastFrameTime);
       lastFrameTime = t; lastFrameCount = count || 0;
       const students = faceStudents(data, now);
-      const average = students.length ? students.reduce((sum, s) => sum+s.attention_score,0)/students.length : 0;
+      const scored = students.filter(s => s.attention_score !== null);
+      const average = scored.length ? scored.reduce((sum,s) => sum+s.attention_score,0)/scored.length : 0;
       latest = {students, student_count: students.length, class_attention: average, preview_fps: previewFps};
       draw(students);
       if (!BreakState.isOnBreak) {
         recordSample(students, now);
-        if (students.length && average < 45) lowSince ??= now; else lowSince = null;
+        if (scored.length && average < 45) lowSince ??= now; else lowSince = null;
         if (now-lastBreak >= 45*60000 || (lowSince && now-lowSince >= 5*60000 && now-lastBreak >= 20*60000)) {
           showAlert('Consider a short break based on the session duration and visual activity.');
           lastBreak = now; lowSince = null;

@@ -347,7 +347,7 @@ function updateDashboard(data) {
 
   // ── Alerts ─────────────────────────────────────────────────────────────────
   if (attn > 0 && attn < 35) {
-    showAlert(`Low visual engagement estimate: ${attn.toFixed(0)}%`, 'danger');
+    showAlert(`Low class attention estimate: ${attn.toFixed(0)}%`, 'danger');
   }
 }
 
@@ -363,7 +363,7 @@ function updateStudentGrid(students) {
 
   grid.innerHTML = '';
   students.forEach(s => {
-    const score = Math.round(s.attention_score || 0);
+    const score = s.attention_score === null ? '—' : Math.round(s.attention_score || 0);
     const color = s.attention_color || '#64748b';
     const card = document.createElement('div');
     card.className = 'student-card';
@@ -386,14 +386,14 @@ function updateStudentMiniList(students) {
   }
   list.innerHTML = '';
   students.forEach(s => {
-    const score = Math.round(s.attention_score || 0);
+    const score = s.attention_score === null ? '—' : Math.round(s.attention_score || 0);
     const color = s.attention_color || '#64748b';
     const item = document.createElement('div');
     item.className = 'student-mini-item';
     item.innerHTML = `
       <span class="smi-id">#${s.track_id}</span>
-      <div class="smi-bar-bg"><div class="smi-bar" style="width:${score}%;background:${color}"></div></div>
-      <span class="smi-score" style="color:${color}">${score}%</span>
+      <div class="smi-bar-bg"><div class="smi-bar" style="width:${score === '—' ? 0 : score}%;background:${color}"></div></div>
+      <span class="smi-score" style="color:${color}">${score === '—' ? score : score + '%'}</span>
     `;
     list.appendChild(item);
   });
@@ -402,7 +402,7 @@ function updateStudentMiniList(students) {
 function formatBehaviour(b) {
   const map = {
     attentive: 'Attentive', raised_hand: 'Raised Hand', side_talk: 'Side Talk',
-    phone_usage: 'Phone nearby', head_down: 'Head Down', unknown: 'Unknown'
+    phone_usage: 'Phone Usage', head_down: 'Head Down', unknown: 'Unknown'
   };
   return map[b] || b;
 }

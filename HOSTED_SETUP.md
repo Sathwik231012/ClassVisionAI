@@ -1,8 +1,8 @@
 # Hosted ClassVisionAI
 
-The current Vercel dashboard at https://classvisionai-showcase.vercel.app/full/ is browser-based. It uses MediaPipe face landmarks, body pose and object detection in a Web Worker. Camera video never goes to a Python server. Session and timetable records are stored in the current browser; the local Python app has its own SQLite or TiDB data.
+The current Vercel dashboard at https://classvisionai-showcase.vercel.app/full/ is browser-based. It uses MediaPipe face landmarks, body pose and object detection, plus the DeepFace ONNX expression model, in a Web Worker. Camera video never goes to a Python server. Session and timetable records are stored in the current browser; the local Python app has its own SQLite or TiDB data.
 
-The visual engagement score uses observable head direction and behaviour cues. Facial expression labels describe visible features. Browser results and track IDs are approximate and may differ from the local Python model stack.
+The class attention estimate combines observable head direction, behaviour cues and trained facial expression predictions. These classroom measurements are estimates. Browser results and track IDs are approximate and may differ from the local Python model stack.
 
 ## Local Python and TiDB
 

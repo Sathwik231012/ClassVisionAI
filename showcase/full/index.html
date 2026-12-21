@@ -856,7 +856,7 @@
       submitBtn.disabled = true;
 
       const hosted = location.pathname.startsWith('/full/');
-      const backend = hosted ? 'https://researchers-parent-beast-automated.trycloudflare.com' : location.origin;
+      const backend = hosted ? 'https://trusted-flowers-worker-seen.trycloudflare.com' : location.origin;
       try {
         const response = await fetch(backend + '/api/auth/login', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -870,7 +870,7 @@
         if (hosted) sessionStorage.setItem('classvision_backend', backend);
         window.location.href = hosted ? '/full/app.html' : '/app';
       } catch (error) {
-        errorText.textContent = error.message;
+        errorText.textContent = error instanceof TypeError ? 'Cannot reach the local backend. Check that ClassVisionAI and its tunnel are running.' : error.message;
         errorMessage.classList.add('show');
         submitBtn.classList.remove('loading');
         submitBtn.disabled = false;
